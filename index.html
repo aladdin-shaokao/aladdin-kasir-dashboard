@@ -35,13 +35,8 @@
 
   <div id="login-card" class="card">
     <div class="grid2">
-      <div><label>API Key</label><input id="cfg-apiKey" placeholder="AIza..." /></div>
-      <div><label>Project ID</label><input id="cfg-projectId" value="aladdin-loyalty-app" /></div>
-      <div><label>App ID</label><input id="cfg-appId" placeholder="1:xxx:android:xxx" /></div>
-    </div>
-    <div class="grid2">
-      <div><label>Email Staf</label><input id="staff-email" type="email" placeholder="kasir.gs@aladdin.local" /></div>
-      <div><label>Password</label><input id="staff-pass" type="password" placeholder="••••••••" /></div>
+      <div><label>Email Staf</label><input id="staff-email" type="email" placeholder="kasir.gs@aladdin.local" autocomplete="username" /></div>
+      <div><label>Password</label><input id="staff-pass" type="password" placeholder="••••••••" autocomplete="current-password" /></div>
     </div>
     <div class="row" style="margin-top:12px;">
       <button class="btn" onclick="loginStaff()">Login Staf</button>
@@ -102,7 +97,25 @@
       doc, getDoc, getDocs, limit, runTransaction, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-    let auth = null, db = null, staffProfile = null, unsubOrders = null, qrScanner = null, resolvedUser = null;
+    const firebaseConfig = {
+      apiKey: "AIzaSyD1RKuo3uBZ2hTp-oIrJAZr55K-iEhCNtQ",
+      authDomain: "aladdin-loyalty-app.firebaseapp.com",
+      projectId: "aladdin-loyalty-app",
+      storageBucket: "aladdin-loyalty-app.firebasestorage.app",
+      messagingSenderId: "360905993204",
+      appId: "1:360905993204:web:1dbeb2ab4bb7152e6ee7a1"
+    };
+
+    const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    let staffProfile = null, unsubOrders = null, qrScanner = null, resolvedUser = null;
+
+    const savedEmail = localStorage.getItem("aladdin_staff_email");
+    if (savedEmail) {
+      document.getElementById("staff-email").value = savedEmail;
+    }
 
     window.switchTab = (name, el) => {
       document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -112,27 +125,20 @@
     };
 
     window.loginStaff = async () => {
-      const apiKey = document.getElementById('cfg-apiKey').value.trim();
-      const projectId = document.getElementById('cfg-projectId').value.trim();
-      const appId = document.getElementById('cfg-appId').value.trim();
       const email = document.getElementById('staff-email').value.trim();
       const pass = document.getElementById('staff-pass').value;
       const msg = document.getElementById('login-msg');
+      msg.textContent = 'Memeriksa akun...';
 
       try {
-        const app = getApps().length
-          ? getApp()
-          : initializeApp({ apiKey, projectId, appId });
-        auth = getAuth(app);
-        db = getFirestore(app);
         const cred = await signInWithEmailAndPassword(auth, email, pass);
-
         const sSnap = await getDoc(doc(db, 'staff_users', cred.user.uid));
         if (!sSnap.exists() || sSnap.data().active !== true) {
           await signOut(auth);
           msg.textContent = 'Akun belum terdaftar atau tidak aktif di staff_users.';
           return;
         }
+        localStorage.setItem("aladdin_staff_email", email);
         staffProfile = { uid: cred.user.uid, ...sSnap.data() };
         document.getElementById('login-card').classList.add('hidden');
         document.getElementById('app-shell').classList.remove('hidden');
@@ -146,7 +152,7 @@
 
     window.logoutStaff = async () => {
       if (unsubOrders) unsubOrders();
-      if (auth) await signOut(auth);
+      await signOut(auth);
       location.reload();
     };
 
