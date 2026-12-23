@@ -16,6 +16,10 @@
     .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(232,194,130,.15); color: var(--gold); }
     .btn { background: var(--gold); color: #14110d; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
     .btn-ghost { background: transparent; color: var(--gold); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
+    .items-box { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #12100d; border: 1px dashed var(--line); }
+    .items-title { font-size: 12px; font-weight: 700; color: var(--gold); margin-bottom: 6px; }
+    .items-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+    .item-meta { color: var(--muted); font-size: 12px; }
     input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: #fff; margin-top: 6px; }
     label { display: block; font-size: 12px; color: var(--muted); margin-top: 10px; }
     .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
@@ -93,7 +97,7 @@
     import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
     import {
-      getFirestore, collection, query, where, orderBy, onSnapshot,
+      getFirestore, collection, query, where, onSnapshot,
       doc, getDoc, getDocs, limit, runTransaction, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
@@ -111,11 +115,81 @@
     const db = getFirestore(app);
 
     let staffProfile = null, unsubOrders = null, qrScanner = null, resolvedUser = null;
+    const orderCopyMap = new Map();
 
     const savedEmail = localStorage.getItem("aladdin_staff_email");
     if (savedEmail) {
       document.getElementById("staff-email").value = savedEmail;
     }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function normalizeItems(rawItems) {
+      if (!Array.isArray(rawItems)) return [];
+      return rawItems.map((it) => {
+        if (typeof it === "string") {
+          return { name: it, qty: 1, price: 0, note: "", isMarketPrice: false };
+        }
+        const name = it?.name || it?.menuName || it?.title || "Item";
+        const qty = Number(it?.qty ?? it?.quantity ?? 1) || 1;
+        const price = Number(it?.price ?? it?.unitPrice ?? 0) || 0;
+        const note = it?.note || it?.notes || "";
+        const isMarketPrice = Boolean(it?.isMarketPrice || it?.marketPrice || price <= 0);
+        return { name, qty, price, note, isMarketPrice };
+      });
+    }
+
+    function renderItemsHtml(orderId, orderData) {
+      const items = normalizeItems(orderData.items);
+      if (!items.length) {
+        orderCopyMap.set(orderId, `${orderData.orderCode || orderId} (Meja ${orderData.tableNumber || "-"}) - Detail item kosong di Firestore`);
+        return `<div class="items-box"><div class="items-title">Daftar Pesanan (Quinos)</div><div class="item-meta">Tidak ada rincian item tersimpan di dokumen order.</div></div>`;
+      }
+
+      const copyLines = [
+        `Order: ${orderData.orderCode || orderId} | Meja: ${orderData.tableNumber || "-"} | Tamu: ${orderData.guestName || "-"}`,
+        ...items.map((it) => {
+          const priceLabel = it.isMarketPrice ? "Market Price/时价" : `Rp ${(it.price * it.qty).toLocaleString("id-ID")}`;
+          const noteLabel = it.note ? ` (${it.note})` : "";
+          return `- ${it.name} x${it.qty}${noteLabel} — ${priceLabel}`;
+        })
+      ];
+      orderCopyMap.set(orderId, copyLines.join("\n"));
+
+      const lis = items.map((it) => {
+        const subLabel = it.isMarketPrice
+          ? `<span class="badge">时价 / Cek Harga</span>`
+          : `<span class="item-meta">Rp ${(it.price * it.qty).toLocaleString("id-ID")}</span>`;
+        const noteHtml = it.note ? `<div class="item-meta">Catatan: ${escapeHtml(it.note)}</div>` : "";
+        return `<li><div class="row"><span><strong>${escapeHtml(it.name)}</strong> (x${it.qty})</span>${subLabel}</div>${noteHtml}</li>`;
+      }).join("");
+
+      return `
+        <div class="items-box">
+          <div class="row" style="margin-bottom:6px;">
+            <span class="items-title" style="margin:0;">Daftar Pesanan (Input ke Quinos)</span>
+            <button class="btn-ghost" style="padding:4px 9px; font-size:11px;" onclick="copyOrderItems('${orderId}')">Salin Item</button>
+          </div>
+          <ul class="items-list">${lis}</ul>
+        </div>`;
+    }
+
+    window.copyOrderItems = async (orderId) => {
+      const text = orderCopyMap.get(orderId) || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        alert("Daftar item disalin untuk input Quinos.");
+      } catch {
+        prompt("Salin teks berikut untuk Quinos:", text);
+      }
+    };
 
     window.switchTab = (name, el) => {
       document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -163,6 +237,7 @@
 
       unsubOrders = onSnapshot(q, (snap) => {
         const box = document.getElementById('orders-list');
+        orderCopyMap.clear();
         const rows = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((o) => {
@@ -181,8 +256,9 @@
           const autoPts = Math.floor(origTotal / 10000);
           return `
             <div class="card">
-              <div class="row"><strong>${o.orderCode || o.id}</strong><span class="badge">${o.branchName || '-'}</span></div>
-              <div class="sub">Tamu: ${o.guestName || '-'} | Meja: ${o.tableNumber || '-'} | UserID: ${o.userId || '-'} | Total Awal: Rp ${origTotal.toLocaleString('id-ID')}</div>
+              <div class="row"><strong>${escapeHtml(o.orderCode || o.id)}</strong><span class="badge">${escapeHtml(o.branchName || '-')}</span></div>
+              <div class="sub">Tamu: ${escapeHtml(o.guestName || '-')} | Meja: ${escapeHtml(o.tableNumber || '-')} | UserID: ${escapeHtml(o.userId || '-')} | Total Awal: Rp ${origTotal.toLocaleString('id-ID')}</div>
+              ${renderItemsHtml(o.id, o)}
               <div class="grid2">
                 <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="number" value="${origTotal}" oninput="syncOrderPts('${o.id}')" /></div>
                 <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="number" value="${autoPts}" /></div>
@@ -194,9 +270,10 @@
         }).join('');
       }, (err) => {
         document.getElementById('orders-list').innerHTML =
-          `<div class="card">Gagal memuat order: ${err.message}</div>`;
+          `<div class="card">Gagal memuat order: ${escapeHtml(err.message)}</div>`;
       });
     }
+
     window.syncOrderPts = (id) => {
       const t = Number(document.getElementById('tot-' + id).value || 0);
       document.getElementById('pts-' + id).value = Math.max(0, Math.floor(t / 10000));
