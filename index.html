@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aladdin Shaokao — Kasir & Waiter Dashboard</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root { --bg:#0e0d0b; --card:#191714; --gold:#e8c282; --muted:#b8ae9c; --ok:#86efac; --line:#3b3224; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: #fff; padding: 16px; }
+    h1 { margin: 0 0 4px; color: var(--gold); font-size: 20px; }
+    .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(232,194,130,.15); color: var(--gold); }
+    .btn { background: var(--gold); color: #14110d; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
+    .btn-ghost { background: transparent; color: var(--gold); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
+    input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: #fff; margin-top: 6px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-top: 10px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; font-weight: 600; }
+    .tab.active { background: var(--gold); color: #14110d; border-color: var(--gold); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    #qr-reader { width: 100%; max-width: 380px; margin: 10px auto; border-radius: 12px; overflow: hidden; }
+    .log { font-size: 12px; color: var(--ok); margin-top: 10px; white-space: pre-wrap; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Aladdin Kasir & Waiter Console</h1>
+  <div class="sub">Database mandiri Firestore • Login Email Staf • Approve + Koreksi • QR Manual</div>
+
+  <div id="login-card" class="card">
+    <div class="grid2">
+      <div><label>API Key</label><input id="cfg-apiKey" placeholder="AIza..." /></div>
+      <div><label>Project ID</label><input id="cfg-projectId" value="aladdin-loyalty-app" /></div>
+      <div><label>App ID</label><input id="cfg-appId" placeholder="1:xxx:android:xxx" /></div>
+    </div>
+    <div class="grid2">
+      <div><label>Email Staf</label><input id="staff-email" type="email" placeholder="kasir.gs@aladdin.local" /></div>
+      <div><label>Password</label><input id="staff-pass" type="password" placeholder="••••••••" /></div>
+    </div>
+    <div class="row" style="margin-top:12px;">
+      <button class="btn" onclick="loginStaff()">Login Staf</button>
+      <span id="login-msg" class="sub" style="margin:0;"></span>
+    </div>
+  </div>
+
+  <div id="app-shell" class="hidden">
+    <div class="card row">
+      <div>
+        <strong id="staff-info">-</strong>
+        <div id="staff-meta" class="sub" style="margin:0;">-</div>
+      </div>
+      <button class="btn-ghost" onclick="logoutStaff()">Logout</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('orders', this)">Pending Orders</button>
+      <button class="tab" onclick="switchTab('qr', this)">Manual QR Points</button>
+    </div>
+
+    <div id="panel-orders" class="panel active">
+      <div id="orders-list">Memuat antrean...</div>
+    </div>
+
+    <div id="panel-qr" class="panel">
+      <div class="card">
+        <div class="row">
+          <strong>Scan QR Member</strong>
+          <div>
+            <button class="btn" onclick="startScanner()">Mulai Scan</button>
+            <button class="btn-ghost" onclick="stopScanner()">Stop</button>
+          </div>
+        </div>
+        <div id="qr-reader"></div>
+        <label>QR Payload / Member Code / User Doc ID</label>
+        <input id="qr-raw" placeholder="ALADIN_MEMBER_NAME_CODE atau user_628..." />
+        <button class="btn" style="margin-top:8px;" onclick="resolveMember()">Cari Member</button>
+        <div id="member-preview" class="sub" style="margin-top:8px;">Belum ada member terpilih.</div>
+
+        <div class="grid2">
+          <div><label>Nominal Struk (Rp)</label><input id="manual-total" type="number" value="150000" oninput="syncManualPts()" /></div>
+          <div><label>Poin Masuk</label><input id="manual-points" type="number" value="15" /></div>
+        </div>
+        <label>Catatan</label>
+        <input id="manual-note" value="Manual QR Point" />
+        <button class="btn" style="margin-top:12px; width:100%;" onclick="submitManualQr()">Simpan Poin Manual</button>
+        <div id="qr-log" class="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore, collection, query, where, orderBy, onSnapshot,
+      doc, getDoc, getDocs, limit, runTransaction, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    let auth = null, db = null, staffProfile = null, unsubOrders = null, qrScanner = null, resolvedUser = null;
+
+    window.switchTab = (name, el) => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      el.classList.add('active');
+      document.getElementById('panel-' + name).classList.add('active');
+    };
+
+    window.loginStaff = async () => {
+      const apiKey = document.getElementById('cfg-apiKey').value.trim();
+      const projectId = document.getElementById('cfg-projectId').value.trim();
+      const appId = document.getElementById('cfg-appId').value.trim();
+      const email = document.getElementById('staff-email').value.trim();
+      const pass = document.getElementById('staff-pass').value;
+      const msg = document.getElementById('login-msg');
+
+      try {
+        const app = getApps().length
+          ? getApp()
+          : initializeApp({ apiKey, projectId, appId });
+        auth = getAuth(app);
+        db = getFirestore(app);
+        const cred = await signInWithEmailAndPassword(auth, email, pass);
+
+        const sSnap = await getDoc(doc(db, 'staff_users', cred.user.uid));
+        if (!sSnap.exists() || sSnap.data().active !== true) {
+          await signOut(auth);
+          msg.textContent = 'Akun belum terdaftar atau tidak aktif di staff_users.';
+          return;
+        }
+        staffProfile = { uid: cred.user.uid, ...sSnap.data() };
+        document.getElementById('login-card').classList.add('hidden');
+        document.getElementById('app-shell').classList.remove('hidden');
+        document.getElementById('staff-info').textContent = `${staffProfile.name || email} (${staffProfile.role || 'staff'})`;
+        document.getElementById('staff-meta').textContent = `Cabang: ${staffProfile.branchName || 'Semua'} • ${email}`;
+        listenOrders();
+      } catch (e) {
+        msg.textContent = e.message || 'Gagal login.';
+      }
+    };
+
+    window.logoutStaff = async () => {
+      if (unsubOrders) unsubOrders();
+      if (auth) await signOut(auth);
+      location.reload();
+    };
+
+    function listenOrders() {
+      if (unsubOrders) unsubOrders();
+      const base = collection(db, 'orders');
+      const q = (staffProfile.role === 'manager' || !staffProfile.branchName)
+        ? query(base, where('status', '==', 'pending'), orderBy('createdAt', 'desc'))
+        : query(base, where('status', '==', 'pending'), where('branchName', '==', staffProfile.branchName), orderBy('createdAt', 'desc'));
+
+      unsubOrders = onSnapshot(q, (snap) => {
+        const box = document.getElementById('orders-list');
+        if (snap.empty) {
+          box.innerHTML = '<div class="card">Tidak ada order pending.</div>';
+          return;
+        }
+        box.innerHTML = snap.docs.map(d => {
+          const o = d.data();
+          const origTotal = Number(o.grandTotal || 0);
+          const autoPts = Math.floor(origTotal / 10000);
+          return `
+            <div class="card">
+              <div class="row"><strong>${o.orderCode || d.id}</strong><span class="badge">${o.branchName || '-'}</span></div>
+              <div class="sub">Tamu: ${o.guestName || '-'} | Meja: ${o.tableNumber || '-'} | UserID: ${o.userId || '-'} | Total Awal: Rp ${origTotal.toLocaleString('id-ID')}</div>
+              <div class="grid2">
+                <div><label>Final Total (Rp)</label><input id="tot-${d.id}" type="number" value="${origTotal}" oninput="syncOrderPts('${d.id}')" /></div>
+                <div><label>Poin Final (Override)</label><input id="pts-${d.id}" type="number" value="${autoPts}" /></div>
+              </div>
+              <label>Alasan Koreksi (wajib jika diubah)</label>
+              <input id="rsn-${d.id}" placeholder="Contoh: konfirmasi harga market price (时价)" />
+              <button class="btn" style="margin-top:10px;" onclick="approveWithCorrection('${d.id}', ${origTotal})">Approve & Tambah Poin</button>
+            </div>`;
+        }).join('');
+      });
+    }
+
+    window.syncOrderPts = (id) => {
+      const t = Number(document.getElementById('tot-' + id).value || 0);
+      document.getElementById('pts-' + id).value = Math.max(0, Math.floor(t / 10000));
+    };
+
+    window.approveWithCorrection = async (orderId, originalTotal) => {
+      const finalTotal = Number(document.getElementById('tot-' + orderId).value || 0);
+      const finalPts = Number(document.getElementById('pts-' + orderId).value || 0);
+      const reason = document.getElementById('rsn-' + orderId).value.trim();
+      const autoPts = Math.floor(finalTotal / 10000);
+
+      if ((finalTotal !== originalTotal || finalPts !== autoPts) && !reason) {
+        return alert('Isi alasan koreksi karena nominal atau poin diubah.');
+      }
+
+      const orderRef = doc(db, 'orders', orderId);
+      await runTransaction(db, async (tx) => {
+        const oSnap = await tx.get(orderRef);
+        if (!oSnap.exists()) throw new Error('Order tidak ditemukan');
+        const o = oSnap.data();
+        if (o.status === 'completed' || o.pointsAwarded === true) return;
+
+        const uid = (o.userId || '').trim();
+        tx.update(orderRef, {
+          status: 'completed',
+          pointsAwarded: true,
+          originalGrandTotal: originalTotal,
+          finalGrandTotal: finalTotal,
+          pointsAuto: autoPts,
+          pointsAwardedValue: finalPts,
+          adjustmentReason: reason,
+          approvedByUid: staffProfile.uid,
+          approvedByEmail: staffProfile.email || '',
+          approvedAt: serverTimestamp()
+        });
+
+        if (uid && finalPts > 0) {
+          const userRef = doc(db, 'users', uid);
+          const uSnap = await tx.get(userRef);
+          const cur = Number(uSnap.data()?.points || 0);
+          tx.set(userRef, { points: cur + finalPts, updatedAt: serverTimestamp() }, { merge: true });
+          tx.set(doc(db, 'users', uid, 'points_history', 'order_' + orderId), {
+            title: `Order ${o.orderCode || orderId} (${o.branchName || ''})${reason ? ' • Koreksi' : ''}`,
+            points: finalPts,
+            finalGrandTotal: finalTotal,
+            type: 'order',
+            orderId,
+            approvedByEmail: staffProfile.email || '',
+            createdAt: serverTimestamp()
+          });
+        }
+      });
+      alert('Order di-approve.');
+    };
+
+    window.syncManualPts = () => {
+      const t = Number(document.getElementById('manual-total').value || 0);
+      document.getElementById('manual-points').value = Math.max(0, Math.floor(t / 10000));
+    };
+
+    window.resolveMember = async () => {
+      const raw = document.getElementById('qr-raw').value.trim();
+      if (!raw) return;
+      const parts = raw.split('_');
+      const code = parts.length >= 4 ? parts[parts.length - 1] : raw;
+
+      let snap = await getDoc(doc(db, 'users', raw));
+      if (!snap.exists()) {
+        const qs = await getDocs(query(collection(db, 'users'), where('memberCode', '==', code), limit(1)));
+        if (!qs.empty) snap = qs.docs[0];
+      }
+      if (!snap.exists()) {
+        resolvedUser = null;
+        document.getElementById('member-preview').textContent = 'Member tidak ditemukan.';
+        return;
+      }
+      const d = snap.data();
+      resolvedUser = { id: snap.id, name: d.name || d.fullName || 'Member', points: Number(d.points || 0) };
+      document.getElementById('member-preview').textContent = `Terpilih: ${resolvedUser.name} (${resolvedUser.id}) • Saldo: ${resolvedUser.points} pts`;
+    };
+
+    window.submitManualQr = async () => {
+      if (!resolvedUser) await resolveMember();
+      if (!resolvedUser) return alert('Pilih member terlebih dahulu.');
+      const pts = Number(document.getElementById('manual-points').value || 0);
+      const total = Number(document.getElementById('manual-total').value || 0);
+      const note = document.getElementById('manual-note').value.trim() || 'Manual QR Point';
+      if (pts <= 0) return alert('Poin harus > 0.');
+
+      const userRef = doc(db, 'users', resolvedUser.id);
+      const histId = 'manual_' + Date.now();
+      await runTransaction(db, async (tx) => {
+        const uSnap = await tx.get(userRef);
+        const cur = Number(uSnap.data()?.points || 0);
+        tx.set(userRef, { points: cur + pts, updatedAt: serverTimestamp() }, { merge: true });
+        tx.set(doc(db, 'users', resolvedUser.id, 'points_history', histId), {
+          title: note, points: pts, grandTotal: total, type: 'manual_qr',
+          createdByEmail: staffProfile.email || '', createdAt: serverTimestamp()
+        });
+        tx.set(doc(db, 'staff_audit_logs', histId), {
+          staffUid: staffProfile.uid, staffEmail: staffProfile.email || '',
+          branchName: staffProfile.branchName || '', targetUserId: resolvedUser.id,
+          points: pts, grandTotal: total, note, createdAt: serverTimestamp()
+        });
+      });
+
+      document.getElementById('qr-log').textContent = `Berhasil menambah +${pts} pts ke ${resolvedUser.name}.`;
+      await resolveMember();
+    };
+
+    window.startScanner = async () => {
+      if (qrScanner) return;
+      qrScanner = new Html5Qrcode('qr-reader');
+      await qrScanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, (text) => {
+        document.getElementById('qr-raw').value = text;
+        stopScanner();
+        resolveMember();
+      });
+    };
+
+    window.stopScanner = async () => {
+      if (!qrScanner) return;
+      await qrScanner.stop();
+      await qrScanner.clear();
+      qrScanner = null;
+    };
+  </script>
+</body>
+</html>
