@@ -280,53 +280,82 @@
     };
 
     window.approveWithCorrection = async (orderId, originalTotal) => {
-      const finalTotal = Number(document.getElementById('tot-' + orderId).value || 0);
-      const finalPts = Number(document.getElementById('pts-' + orderId).value || 0);
-      const reason = document.getElementById('rsn-' + orderId).value.trim();
+      const btn = event?.currentTarget || event?.target;
+      const finalTotal = Number(document.getElementById('tot-' + orderId)?.value || 0);
+      const finalPts = Number(document.getElementById('pts-' + orderId)?.value || 0);
+      const reason = (document.getElementById('rsn-' + orderId)?.value || '').trim();
       const autoPts = Math.floor(finalTotal / 10000);
 
       if ((finalTotal !== originalTotal || finalPts !== autoPts) && !reason) {
-        return alert('Isi alasan koreksi karena nominal atau poin diubah.');
+        alert('Isi alasan koreksi karena nominal atau poin diubah.');
+        return;
       }
 
-      const orderRef = doc(db, 'orders', orderId);
-      await runTransaction(db, async (tx) => {
-        const oSnap = await tx.get(orderRef);
-        if (!oSnap.exists()) throw new Error('Order tidak ditemukan');
-        const o = oSnap.data();
-        if (o.status === 'completed' || o.pointsAwarded === true) return;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Memproses...';
+      }
 
-        const uid = (o.userId || '').trim();
-        tx.update(orderRef, {
-          status: 'completed',
-          pointsAwarded: true,
-          originalGrandTotal: originalTotal,
-          finalGrandTotal: finalTotal,
-          pointsAuto: autoPts,
-          pointsAwardedValue: finalPts,
-          adjustmentReason: reason,
-          approvedByUid: staffProfile.uid,
-          approvedByEmail: staffProfile.email || '',
-          approvedAt: serverTimestamp()
+      try {
+        const orderRef = doc(db, 'orders', orderId);
+        let resultMsg = 'Order di-approve.';
+
+        await runTransaction(db, async (tx) => {
+          const oSnap = await tx.get(orderRef);
+          if (!oSnap.exists()) throw new Error('Order tidak ditemukan di Firestore.');
+          const o = oSnap.data();
+
+          if (o.status === 'completed' || o.pointsAwarded === true) {
+            resultMsg = 'Order ini sudah pernah di-approve sebelumnya.';
+            return;
+          }
+
+          const uid = String(o.userId || '').trim();
+          let curPts = 0;
+          let userRef = null;
+          if (uid && finalPts > 0) {
+            userRef = doc(db, 'users', uid);
+            const uSnap = await tx.get(userRef);
+            curPts = Number(uSnap.data()?.points || 0);
+          }
+
+          tx.update(orderRef, {
+            status: 'completed',
+            pointsAwarded: true,
+            originalGrandTotal: originalTotal,
+            finalGrandTotal: finalTotal,
+            pointsAuto: autoPts,
+            pointsAwardedValue: finalPts,
+            adjustmentReason: reason,
+            approvedByUid: staffProfile.uid,
+            approvedByEmail: staffProfile.email || '',
+            approvedAt: serverTimestamp()
+          });
+
+          if (userRef && finalPts > 0) {
+            tx.set(userRef, { points: curPts + finalPts, updatedAt: serverTimestamp() }, { merge: true });
+            tx.set(doc(db, 'users', uid, 'points_history', 'order_' + orderId), {
+              title: `Order ${o.orderCode || orderId} (${o.branchName || ''})${reason ? ' • Koreksi' : ''}`,
+              points: finalPts,
+              finalGrandTotal: finalTotal,
+              type: 'order',
+              orderId,
+              approvedByEmail: staffProfile.email || '',
+              createdAt: serverTimestamp()
+            });
+          }
         });
 
-        if (uid && finalPts > 0) {
-          const userRef = doc(db, 'users', uid);
-          const uSnap = await tx.get(userRef);
-          const cur = Number(uSnap.data()?.points || 0);
-          tx.set(userRef, { points: cur + finalPts, updatedAt: serverTimestamp() }, { merge: true });
-          tx.set(doc(db, 'users', uid, 'points_history', 'order_' + orderId), {
-            title: `Order ${o.orderCode || orderId} (${o.branchName || ''})${reason ? ' • Koreksi' : ''}`,
-            points: finalPts,
-            finalGrandTotal: finalTotal,
-            type: 'order',
-            orderId,
-            approvedByEmail: staffProfile.email || '',
-            createdAt: serverTimestamp()
-          });
+        alert(resultMsg);
+      } catch (e) {
+        console.error('Approve error:', e);
+        alert('Gagal approve: ' + (e?.code || '') + ' ' + (e?.message || e));
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Approve & Tambah Poin';
         }
-      });
-      alert('Order di-approve.');
+      }
     };
 
     window.syncManualPts = () => {
