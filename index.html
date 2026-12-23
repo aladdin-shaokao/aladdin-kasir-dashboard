@@ -159,36 +159,44 @@
     function listenOrders() {
       if (unsubOrders) unsubOrders();
       const base = collection(db, 'orders');
-      const q = (staffProfile.role === 'manager' || !staffProfile.branchName)
-        ? query(base, where('status', '==', 'pending'), orderBy('createdAt', 'desc'))
-        : query(base, where('status', '==', 'pending'), where('branchName', '==', staffProfile.branchName), orderBy('createdAt', 'desc'));
+      const q = query(base, where('status', '==', 'pending'));
 
       unsubOrders = onSnapshot(q, (snap) => {
         const box = document.getElementById('orders-list');
-        if (snap.empty) {
-          box.innerHTML = '<div class="card">Tidak ada order pending.</div>';
+        const rows = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((o) => {
+            if (staffProfile.role === 'manager' || !staffProfile.branchName) return true;
+            return (o.branchName || '').trim() === staffProfile.branchName.trim();
+          })
+          .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+
+        if (!rows.length) {
+          box.innerHTML = '<div class="card">Tidak ada order pending untuk cabang ini.</div>';
           return;
         }
-        box.innerHTML = snap.docs.map(d => {
-          const o = d.data();
+
+        box.innerHTML = rows.map((o) => {
           const origTotal = Number(o.grandTotal || 0);
           const autoPts = Math.floor(origTotal / 10000);
           return `
             <div class="card">
-              <div class="row"><strong>${o.orderCode || d.id}</strong><span class="badge">${o.branchName || '-'}</span></div>
+              <div class="row"><strong>${o.orderCode || o.id}</strong><span class="badge">${o.branchName || '-'}</span></div>
               <div class="sub">Tamu: ${o.guestName || '-'} | Meja: ${o.tableNumber || '-'} | UserID: ${o.userId || '-'} | Total Awal: Rp ${origTotal.toLocaleString('id-ID')}</div>
               <div class="grid2">
-                <div><label>Final Total (Rp)</label><input id="tot-${d.id}" type="number" value="${origTotal}" oninput="syncOrderPts('${d.id}')" /></div>
-                <div><label>Poin Final (Override)</label><input id="pts-${d.id}" type="number" value="${autoPts}" /></div>
+                <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="number" value="${origTotal}" oninput="syncOrderPts('${o.id}')" /></div>
+                <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="number" value="${autoPts}" /></div>
               </div>
               <label>Alasan Koreksi (wajib jika diubah)</label>
-              <input id="rsn-${d.id}" placeholder="Contoh: konfirmasi harga market price (时价)" />
-              <button class="btn" style="margin-top:10px;" onclick="approveWithCorrection('${d.id}', ${origTotal})">Approve & Tambah Poin</button>
+              <input id="rsn-${o.id}" placeholder="Contoh: konfirmasi harga market price (时价)" />
+              <button class="btn" style="margin-top:10px;" onclick="approveWithCorrection('${o.id}', ${origTotal})">Approve & Tambah Poin</button>
             </div>`;
         }).join('');
+      }, (err) => {
+        document.getElementById('orders-list').innerHTML =
+          `<div class="card">Gagal memuat order: ${err.message}</div>`;
       });
     }
-
     window.syncOrderPts = (id) => {
       const t = Number(document.getElementById('tot-' + id).value || 0);
       document.getElementById('pts-' + id).value = Math.max(0, Math.floor(t / 10000));
