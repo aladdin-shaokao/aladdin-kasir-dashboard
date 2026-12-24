@@ -251,7 +251,7 @@
       <p id="pwModalDesc">Masukkan password baru minimal 6 karakter.</p>
 
       <div id="currentPwGroup">
-        <label>Password Lama</label>
+        <label id="currentPwLabel">Password Lama</label>
         <input type="password" id="currentPasswordInput" placeholder="Masukkan password saat ini" />
       </div>
       <div>
@@ -266,6 +266,7 @@
       <div id="pwModalMsg" class="msg-err"></div>
 
       <div class="actions" style="justify-content:flex-end;">
+        <button type="button" id="btnLogoutPwModal" class="btn-ghost">Logout</button>
         <button type="button" id="btnCancelPwModal" class="btn-ghost">Batal</button>
         <button type="button" id="btnSavePassword" class="btn">Simpan Password</button>
       </div>
@@ -493,14 +494,16 @@
     const pwModalTitle = document.getElementById("pwModalTitle");
     const pwModalDesc = document.getElementById("pwModalDesc");
     const currentPwGroup = document.getElementById("currentPwGroup");
+    const currentPwLabel = document.getElementById("currentPwLabel");
     const currentPwInput = document.getElementById("currentPasswordInput");
     const newPwInput = document.getElementById("newPasswordInput");
     const confirmPwInput = document.getElementById("confirmPasswordInput");
     const pwModalMsg = document.getElementById("pwModalMsg");
+    const btnLogoutPwModal = document.getElementById("btnLogoutPwModal");
     const btnCancelPwModal = document.getElementById("btnCancelPwModal");
     const btnSavePassword = document.getElementById("btnSavePassword");
 
-    function openPasswordModal({ forced = false } = {}) {
+    function openPasswordModal({ forced = false, requireOldPassword = false } = {}) {
       isForcedPasswordChange = forced;
       pwModalMsg.textContent = "";
       pwModalMsg.className = "msg-err";
@@ -510,20 +513,30 @@
 
       if (forced) {
         pwModalTitle.textContent = "Wajib Perbarui Password";
-        pwModalDesc.textContent = "Akun baru harus mengganti password awal sebelum masuk ke dashboard.";
-        currentPwGroup.style.display = "none";
+        pwModalDesc.textContent = requireOldPassword
+          ? "Sesi perlu verifikasi ulang. Isi password awal/lama lalu masukkan password baru."
+          : "Akun baru harus mengganti password awal sebelum masuk ke dashboard.";
+        currentPwLabel.textContent = "Password Awal / Lama";
+        currentPwGroup.style.display = requireOldPassword ? "block" : "none";
         btnCancelPwModal.style.display = "none";
+        btnLogoutPwModal.style.display = "inline-block";
       } else {
         pwModalTitle.textContent = "Ganti Password";
         pwModalDesc.textContent = "Masukkan password lama dan password baru Anda (minimal 6 karakter).";
+        currentPwLabel.textContent = "Password Lama";
         currentPwGroup.style.display = "block";
         btnCancelPwModal.style.display = "inline-block";
+        btnLogoutPwModal.style.display = "none";
       }
       pwModal.classList.add("open");
     }
 
     document.getElementById("btnOpenChangePassword")?.addEventListener("click", () => {
-      openPasswordModal({ forced: false });
+      openPasswordModal({ forced: false, requireOldPassword: true });
+    });
+
+    btnLogoutPwModal?.addEventListener("click", () => {
+      window.logoutStaff?.();
     });
 
     btnCancelPwModal?.addEventListener("click", () => {
@@ -538,10 +551,11 @@
       const oldPw = currentPwInput.value.trim();
       const newPw = newPwInput.value.trim();
       const confPw = confirmPwInput.value.trim();
+      const oldPwVisible = currentPwGroup.style.display !== "none";
 
       pwModalMsg.className = "msg-err";
-      if (!isForcedPasswordChange && !oldPw) {
-        pwModalMsg.textContent = "Password lama wajib diisi.";
+      if ((!isForcedPasswordChange || oldPwVisible) && !oldPw) {
+        pwModalMsg.textContent = "Password lama/awal wajib diisi.";
         return;
       }
       if (newPw.length < 6) {
@@ -557,7 +571,7 @@
       pwModalMsg.textContent = "Menyimpan password...";
 
       try {
-        if (!isForcedPasswordChange) {
+        if (oldPw) {
           const cred = EmailAuthProvider.credential(user.email, oldPw);
           await reauthenticateWithCredential(user, cred);
         }
@@ -575,10 +589,15 @@
         setTimeout(() => pwModal.classList.remove("open"), 700);
       } catch (err) {
         pwModalMsg.className = "msg-err";
-        pwModalMsg.textContent =
-          err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential"
-            ? "Password lama salah."
-            : "Gagal mengganti password: " + (err?.message || err);
+        if (err?.code === "auth/requires-recent-login") {
+          currentPwGroup.style.display = "block";
+          currentPwLabel.textContent = "Password Awal / Lama (Wajib untuk verifikasi)";
+          pwModalMsg.textContent = "Sesi lama butuh verifikasi. Isi password awal/lama lalu klik Simpan Password, atau klik Logout lalu login ulang.";
+        } else if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
+          pwModalMsg.textContent = "Password lama/awal salah.";
+        } else {
+          pwModalMsg.textContent = "Gagal mengganti password: " + (err?.message || err);
+        }
       } finally {
         btnSavePassword.disabled = false;
       }
@@ -637,7 +656,7 @@
       listenOrders();
 
       if (staffProfile.mustChangePassword === true) {
-        openPasswordModal({ forced: true });
+        openPasswordModal({ forced: true, requireOldPassword: false });
       }
     }
 
