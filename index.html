@@ -6,15 +6,17 @@
   <title>Aladdin Shaokao — Kasir & Waiter Dashboard</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
-    :root { --bg:#0e0d0b; --card:#191714; --gold:#e8c282; --muted:#b8ae9c; --ok:#86efac; --line:#3b3224; }
+    :root { --bg:#0e0d0b; --card:#191714; --gold:#e8c282; --muted:#b8ae9c; --ok:#86efac; --danger:#f87171; --line:#3b3224; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: var(--bg); color: #fff; padding: 16px; }
     h1 { margin: 0 0 4px; color: var(--gold); font-size: 20px; }
     .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
     .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(232,194,130,.15); color: var(--gold); }
     .btn { background: var(--gold); color: #14110d; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
+    .btn-danger { background: rgba(248,113,113,.14); color: var(--danger); border: 1px solid rgba(248,113,113,.45); border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
     .btn-ghost { background: transparent; color: var(--gold); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
     .items-box { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #12100d; border: 1px dashed var(--line); }
     .items-title { font-size: 12px; font-weight: 700; color: var(--gold); margin-bottom: 6px; }
@@ -35,7 +37,7 @@
 </head>
 <body>
   <h1>Aladdin Kasir & Waiter Console</h1>
-  <div class="sub">Database mandiri Firestore • Login Email Staf • Approve + Koreksi • QR Manual</div>
+  <div class="sub">Database mandiri Firestore • Login Email Staf • Approve / Koreksi / Batal • QR Manual</div>
 
   <div id="login-card" class="card">
     <div class="grid2">
@@ -263,9 +265,12 @@
                 <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="number" value="${origTotal}" oninput="syncOrderPts('${o.id}')" /></div>
                 <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="number" value="${autoPts}" /></div>
               </div>
-              <label>Alasan Koreksi (wajib jika diubah)</label>
-              <input id="rsn-${o.id}" placeholder="Contoh: konfirmasi harga market price (时价)" />
-              <button class="btn" style="margin-top:10px;" onclick="approveWithCorrection('${o.id}', ${origTotal})">Approve & Tambah Poin</button>
+              <label>Alasan Koreksi / Pembatalan</label>
+              <input id="rsn-${o.id}" placeholder="Contoh: salah pesan / konfirmasi harga market price (时价)" />
+              <div class="actions">
+                <button class="btn" onclick="approveWithCorrection(event, '${o.id}', ${origTotal})">Approve & Tambah Poin</button>
+                <button class="btn-danger" onclick="cancelOrder(event, '${o.id}')">Batalkan Order</button>
+              </div>
             </div>`;
         }).join('');
       }, (err) => {
@@ -279,23 +284,18 @@
       document.getElementById('pts-' + id).value = Math.max(0, Math.floor(t / 10000));
     };
 
-    window.approveWithCorrection = async (orderId, originalTotal) => {
-      const btn = event?.currentTarget || event?.target;
+    window.approveWithCorrection = async (ev, orderId, originalTotal) => {
+      const btn = ev?.currentTarget || ev?.target;
       const finalTotal = Number(document.getElementById('tot-' + orderId)?.value || 0);
       const finalPts = Number(document.getElementById('pts-' + orderId)?.value || 0);
       const reason = (document.getElementById('rsn-' + orderId)?.value || '').trim();
       const autoPts = Math.floor(finalTotal / 10000);
 
       if ((finalTotal !== originalTotal || finalPts !== autoPts) && !reason) {
-        alert('Isi alasan koreksi karena nominal atau poin diubah.');
-        return;
+        return alert('Isi alasan koreksi karena nominal atau poin diubah.');
       }
 
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Memproses...';
-      }
-
+      if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
       try {
         const orderRef = doc(db, 'orders', orderId);
         let resultMsg = 'Order di-approve.';
@@ -304,9 +304,12 @@
           const oSnap = await tx.get(orderRef);
           if (!oSnap.exists()) throw new Error('Order tidak ditemukan di Firestore.');
           const o = oSnap.data();
-
           if (o.status === 'completed' || o.pointsAwarded === true) {
             resultMsg = 'Order ini sudah pernah di-approve sebelumnya.';
+            return;
+          }
+          if (o.status === 'cancelled') {
+            resultMsg = 'Order ini sudah dibatalkan.';
             return;
           }
 
@@ -348,13 +351,67 @@
 
         alert(resultMsg);
       } catch (e) {
-        console.error('Approve error:', e);
-        alert('Gagal approve: ' + (e?.code || '') + ' ' + (e?.message || e));
+        alert('Gagal approve: ' + (e?.message || e));
       } finally {
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = 'Approve & Tambah Poin';
-        }
+        if (btn) { btn.disabled = false; btn.textContent = 'Approve & Tambah Poin'; }
+      }
+    };
+
+    window.cancelOrder = async (ev, orderId) => {
+      const btn = ev?.currentTarget || ev?.target;
+      const reasonInput = (document.getElementById('rsn-' + orderId)?.value || '').trim();
+      const confirmed = confirm('Batalkan order ini? Poin tidak akan ditambahkan.');
+      if (!confirmed) return;
+
+      const reason = reasonInput || 'Dibatalkan oleh kasir/waiter';
+      if (btn) { btn.disabled = true; btn.textContent = 'Membatalkan...'; }
+
+      try {
+        const orderRef = doc(db, 'orders', orderId);
+        let resultMsg = 'Order berhasil dibatalkan.';
+
+        await runTransaction(db, async (tx) => {
+          const oSnap = await tx.get(orderRef);
+          if (!oSnap.exists()) throw new Error('Order tidak ditemukan di Firestore.');
+          const o = oSnap.data();
+
+          if (o.status === 'completed' || o.pointsAwarded === true) {
+            resultMsg = 'Order sudah di-approve (completed) dan tidak bisa dibatalkan dari tombol ini.';
+            return;
+          }
+          if (o.status === 'cancelled') {
+            resultMsg = 'Order ini sudah dibatalkan sebelumnya.';
+            return;
+          }
+
+          tx.update(orderRef, {
+            status: 'cancelled',
+            pointsAwarded: false,
+            pointsAwardedValue: 0,
+            cancelReason: reason,
+            cancelledByUid: staffProfile.uid,
+            cancelledByEmail: staffProfile.email || '',
+            cancelledAt: serverTimestamp()
+          });
+
+          tx.set(doc(db, 'staff_audit_logs', 'cancel_' + orderId), {
+            action: 'cancel_order',
+            orderId,
+            orderCode: o.orderCode || orderId,
+            staffUid: staffProfile.uid,
+            staffEmail: staffProfile.email || '',
+            branchName: o.branchName || staffProfile.branchName || '',
+            targetUserId: o.userId || '',
+            reason,
+            createdAt: serverTimestamp()
+          });
+        });
+
+        alert(resultMsg);
+      } catch (e) {
+        alert('Gagal membatalkan order: ' + (e?.message || e));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Batalkan Order'; }
       }
     };
 
