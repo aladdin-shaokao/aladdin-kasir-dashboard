@@ -385,11 +385,11 @@
           return `
             <div class="card">
               <div class="row"><strong>${escapeHtml(o.orderCode || o.id)}</strong><span class="badge">${escapeHtml(o.branchName || '-')}</span></div>
-              <div class="sub">Tamu: ${escapeHtml(o.guestName || '-')} | Meja: ${escapeHtml(o.tableNumber || '-')} | UserID: ${escapeHtml(o.userId || '-')} | Total Awal: Rp ${origTotal.toLocaleString('id-ID')}</div>
+              <div class="sub">Tamu: ${escapeHtml(o.guestName || '-')} | Meja: ${escapeHtml(o.tableNumber || '-')} | UserID: ${escapeHtml(o.userId || '-')} | Total Awal: Rp ${formatThousands(origTotal)}</div>
               ${renderItemsHtml(o.id, o)}
               <div class="grid2">
-                <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="number" value="${origTotal}" oninput="syncOrderPts('${o.id}')" /></div>
-                <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="number" value="${autoPts}" /></div>
+                <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="text" inputmode="numeric" value="${origTotal > 0 ? formatThousands(origTotal) : ''}" oninput="syncOrderPts('${o.id}')" /></div>
+                <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="text" inputmode="numeric" value="${autoPts > 0 ? formatThousands(autoPts) : ''}" oninput="onOrderPtsInput('${o.id}')" /></div>
               </div>
               <label>Alasan Koreksi / Pembatalan</label>
               <input id="rsn-${o.id}" placeholder="Contoh: salah pesan / konfirmasi harga market price (时价)" />
@@ -406,14 +406,24 @@
     }
 
     window.syncOrderPts = (id) => {
-      const t = Number(document.getElementById('tot-' + id).value || 0);
-      document.getElementById('pts-' + id).value = Math.max(0, Math.floor(t / 10000));
+      const totEl = document.getElementById('tot-' + id);
+      const ptsEl = document.getElementById('pts-' + id);
+      const rawTotal = parseDigits(totEl?.value);
+      if (totEl) totEl.value = rawTotal > 0 ? formatThousands(rawTotal) : '';
+      const autoPts = Math.max(0, Math.floor(rawTotal / 10000));
+      if (ptsEl) ptsEl.value = autoPts > 0 ? formatThousands(autoPts) : '';
+    };
+
+    window.onOrderPtsInput = (id) => {
+      const ptsEl = document.getElementById('pts-' + id);
+      const rawPts = parseDigits(ptsEl?.value);
+      if (ptsEl) ptsEl.value = rawPts > 0 ? formatThousands(rawPts) : '';
     };
 
     window.approveWithCorrection = async (ev, orderId, originalTotal) => {
       const btn = ev?.currentTarget || ev?.target;
-      const finalTotal = Number(document.getElementById('tot-' + orderId)?.value || 0);
-      const finalPts = Number(document.getElementById('pts-' + orderId)?.value || 0);
+      const finalTotal = parseDigits(document.getElementById('tot-' + orderId)?.value);
+      const finalPts = parseDigits(document.getElementById('pts-' + orderId)?.value);
       const reason = (document.getElementById('rsn-' + orderId)?.value || '').trim();
       const autoPts = Math.floor(finalTotal / 10000);
 
