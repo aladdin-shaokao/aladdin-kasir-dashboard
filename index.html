@@ -18,11 +18,12 @@
     .btn { background: var(--gold); color: #14110d; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
     .btn-danger { background: rgba(248,113,113,.14); color: var(--danger); border: 1px solid rgba(248,113,113,.45); border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
     .btn-ghost { background: transparent; color: var(--gold); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
+    .btn-link { background: none; border: 0; color: var(--gold); font-size: 12px; cursor: pointer; text-decoration: underline; padding: 4px 0; }
     .items-box { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #12100d; border: 1px dashed var(--line); }
     .items-title { font-size: 12px; font-weight: 700; color: var(--gold); margin-bottom: 6px; }
     .items-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
     .item-meta { color: var(--muted); font-size: 12px; }
-    input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: #fff; margin-top: 6px; }
+    input, select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: #fff; margin-top: 6px; }
     label { display: block; font-size: 12px; color: var(--muted); margin-top: 10px; }
     .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
     .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -52,21 +53,82 @@
       transition: height 0.15s ease;
     }
     #ptr-banner.visible { height: 42px; }
+
+    /* Modal Ganti Password */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      color: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 18px 40px rgba(0,0,0,0.5);
+    }
+    .modal-card h3 { margin: 0 0 6px; font-size: 18px; color: var(--gold); }
+    .modal-card p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+    .msg-err { color: var(--danger); font-size: 12px; margin-top: 8px; min-height: 16px; }
+    .msg-ok { color: var(--ok); font-size: 12px; margin-top: 8px; min-height: 16px; }
+
+    /* Audit Log */
+    .audit-filters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .audit-summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .summary-box {
+      background: #12100d;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .summary-box .label { font-size: 11px; color: var(--muted); }
+    .summary-box .val { font-size: 18px; font-weight: 700; color: var(--gold); margin-top: 2px; }
+    .audit-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+    .audit-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .audit-table th, .audit-table td {
+      padding: 9px 10px; border-bottom: 1px solid #28231b; text-align: left; white-space: nowrap;
+    }
+    .audit-table th { background: #12100d; color: var(--gold); }
+    .badge-approve { color: var(--ok); font-weight: 700; }
+    .badge-manual { color: #7cc4ff; font-weight: 700; }
+    .badge-cancel { color: var(--danger); font-weight: 700; }
   </style>
 </head>
 <body>
   <div id="ptr-banner">Tarik ke bawah untuk refresh...</div>
 
   <h1>Aladdin Kasir & Waiter Console</h1>
-  <div class="sub">Database mandiri Firestore • Login Email Staf • Approve / Koreksi / Batal • QR Manual</div>
+  <div class="sub">Database mandiri Firestore • Login Email Staf • Approve / Koreksi / Batal • QR Manual • Audit Log</div>
 
   <div id="login-card" class="card">
     <div class="grid2">
-      <div><label>Email Staf</label><input id="staff-email" type="email" placeholder="kasir.gs@aladdin.local" autocomplete="username" /></div>
+      <div><label>Email Staf</label><input id="staff-email" type="email" placeholder="nama.kasir@gmail.com" autocomplete="username" /></div>
       <div><label>Password</label><input id="staff-pass" type="password" placeholder="••••••••" autocomplete="current-password" /></div>
     </div>
     <div class="row" style="margin-top:12px;">
-      <button class="btn" onclick="loginStaff()">Login Staf</button>
+      <div class="actions" style="margin-top:0;">
+        <button class="btn" onclick="loginStaff()">Login Staf</button>
+        <button type="button" id="btnForgotPassword" class="btn-link">Lupa Password?</button>
+      </div>
       <span id="login-msg" class="sub" style="margin:0;">Memeriksa sesi...</span>
     </div>
   </div>
@@ -79,6 +141,7 @@
       </div>
       <div class="actions" style="margin-top:0;">
         <button id="btn-refresh" class="btn-ghost" onclick="refreshDashboard(true)">Refresh</button>
+        <button type="button" id="btnOpenChangePassword" class="btn-ghost">Ganti Password</button>
         <button class="btn-ghost" onclick="logoutStaff()">Logout</button>
       </div>
     </div>
@@ -86,6 +149,7 @@
     <div class="tabs">
       <button class="tab active" onclick="switchTab('orders', this)">Pending Orders</button>
       <button class="tab" onclick="switchTab('qr', this)">Manual QR Points</button>
+      <button id="tabAuditBtn" class="tab" onclick="switchTab('audit', this)">Riwayat Poin & Audit</button>
     </div>
 
     <div id="panel-orders" class="panel active">
@@ -117,17 +181,107 @@
         <div id="qr-log" class="log"></div>
       </div>
     </div>
+
+    <div id="panel-audit" class="panel">
+      <div class="card">
+        <div class="row" style="margin-bottom:10px;">
+          <strong>Riwayat Poin & Audit Kasir</strong>
+          <div class="actions" style="margin-top:0;">
+            <button type="button" id="btnRefreshAudit" class="btn-ghost">Muat Ulang</button>
+            <button type="button" id="btnExportAuditCsv" class="btn">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="audit-filters">
+          <div><label>Dari Tanggal</label><input type="date" id="auditFromDate" /></div>
+          <div><label>Sampai Tanggal</label><input type="date" id="auditToDate" /></div>
+          <div>
+            <label>Kasir / Staf</label>
+            <select id="auditStaffFilter">
+              <option value="">Semua Kasir</option>
+            </select>
+          </div>
+          <div>
+            <label>Jenis Aksi</label>
+            <select id="auditActionFilter">
+              <option value="">Semua Aksi</option>
+              <option value="approve_order">Approve Order</option>
+              <option value="manual_qr">Manual QR</option>
+              <option value="cancel_order">Cancel Order</option>
+            </select>
+          </div>
+          <div><label>Cari (Order / UID / Catatan)</label><input type="text" id="auditSearch" placeholder="ORD-123 / Update Price" /></div>
+        </div>
+
+        <div class="audit-summary">
+          <div class="summary-box"><div class="label">Total Aktivitas</div><div class="val" id="sumTotalLogs">0</div></div>
+          <div class="summary-box"><div class="label">Total Poin Diberikan</div><div class="val" id="sumTotalPoints">0</div></div>
+          <div class="summary-box"><div class="label">Approve Order</div><div class="val" id="sumApproveCount">0</div></div>
+          <div class="summary-box"><div class="label">Manual QR</div><div class="val" id="sumManualCount">0</div></div>
+          <div class="summary-box"><div class="label">Cancel Order</div><div class="val" id="sumCancelCount">0</div></div>
+        </div>
+
+        <div class="audit-table-wrap">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Waktu</th>
+                <th>Cabang</th>
+                <th>Aksi</th>
+                <th>Kasir</th>
+                <th>Referensi</th>
+                <th>Total Final</th>
+                <th>Poin</th>
+                <th>Catatan / Alasan</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody">
+              <tr><td colspan="8" style="text-align:center; padding:18px;">Belum ada data.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Wajib / Rutin Ganti Password -->
+  <div id="passwordModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 id="pwModalTitle">Ganti Password</h3>
+      <p id="pwModalDesc">Masukkan password baru minimal 6 karakter.</p>
+
+      <div id="currentPwGroup">
+        <label>Password Lama</label>
+        <input type="password" id="currentPasswordInput" placeholder="Masukkan password saat ini" />
+      </div>
+      <div>
+        <label>Password Baru</label>
+        <input type="password" id="newPasswordInput" placeholder="Minimal 6 karakter" />
+      </div>
+      <div>
+        <label>Konfirmasi Password Baru</label>
+        <input type="password" id="confirmPasswordInput" placeholder="Ulangi password baru" />
+      </div>
+
+      <div id="pwModalMsg" class="msg-err"></div>
+
+      <div class="actions" style="justify-content:flex-end;">
+        <button type="button" id="btnCancelPwModal" class="btn-ghost">Batal</button>
+        <button type="button" id="btnSavePassword" class="btn">Simpan Password</button>
+      </div>
+    </div>
   </div>
 
   <script type="module">
     import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import {
       getAuth, signInWithEmailAndPassword, signOut,
-      onAuthStateChanged, setPersistence, browserLocalPersistence
+      onAuthStateChanged, setPersistence, browserLocalPersistence,
+      updatePassword, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
     import {
       getFirestore, collection, query, where, onSnapshot,
-      doc, getDoc, getDocs, limit, runTransaction, serverTimestamp
+      doc, getDoc, getDocs, updateDoc, orderBy, limit, runTransaction, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -144,8 +298,67 @@
     const db = getFirestore(app);
 
     let staffProfile = null, unsubOrders = null, qrScanner = null, resolvedUser = null;
-    let manualLogout = false, isRefreshing = false;
+    let manualLogout = false, isRefreshing = false, isForcedPasswordChange = false;
+    let allAuditLogs = [], filteredAuditLogs = [];
     const orderCopyMap = new Map();
+
+    // Auto-logout harian (ganti hari YYYY-MM-DD atau batas 12 jam)
+    const SESSION_KEY_DATE = "aladdin_kasir_login_date";
+    const SESSION_KEY_TS = "aladdin_kasir_login_ts";
+    const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
+
+    function getTodayKey() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function markCashierSessionStart() {
+      localStorage.setItem(SESSION_KEY_DATE, getTodayKey());
+      localStorage.setItem(SESSION_KEY_TS, String(Date.now()));
+    }
+
+    function clearCashierSessionMarks() {
+      localStorage.removeItem(SESSION_KEY_DATE);
+      localStorage.removeItem(SESSION_KEY_TS);
+    }
+
+    async function checkDailyAutoLogout() {
+      if (!auth.currentUser) return false;
+      const savedDate = localStorage.getItem(SESSION_KEY_DATE);
+      const savedTs = Number(localStorage.getItem(SESSION_KEY_TS) || "0");
+      const now = Date.now();
+
+      if (!savedDate || !savedTs) {
+        markCashierSessionStart();
+        return false;
+      }
+
+      const isDifferentDay = savedDate !== getTodayKey();
+      const isExpired = (now - savedTs) > MAX_SESSION_MS;
+
+      if (isDifferentDay || isExpired) {
+        manualLogout = true;
+        clearCashierSessionMarks();
+        await stopScanner();
+        if (unsubOrders) { unsubOrders(); unsubOrders = null; }
+        await signOut(auth);
+        showLoginView(
+          isDifferentDay
+            ? "Sesi harian berakhir (pergantian hari). Silakan login kembali."
+            : "Sesi melewati batas 12 jam. Silakan login kembali."
+        );
+        return true;
+      }
+      return false;
+    }
+
+    setInterval(checkDailyAutoLogout, 60 * 1000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checkDailyAutoLogout();
+    });
 
     const savedEmail = localStorage.getItem("aladdin_staff_email");
     if (savedEmail) {
@@ -168,6 +381,15 @@
     function formatThousands(num) {
       const n = Math.max(0, Math.floor(Number(num) || 0));
       return n.toLocaleString("id-ID");
+    }
+
+    function formatDateTimeId(ts) {
+      if (!ts) return "-";
+      const d = ts.toDate ? ts.toDate() : new Date(ts);
+      return d.toLocaleString("id-ID", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit"
+      });
     }
 
     window.onManualTotalInput = () => {
@@ -259,118 +481,249 @@
     };
 
     window.switchTab = (name, el) => {
-      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-      el.classList.add('active');
-      document.getElementById('panel-' + name).classList.add('active');
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      el.classList.add("active");
+      document.getElementById("panel-" + name).classList.add("active");
+      if (name === "audit") loadAuditLogs();
     };
 
-    function showLoginView(message = "") {
-      if (unsubOrders) { unsubOrders(); unsubOrders = null; }
-      staffProfile = null;
-      document.getElementById('app-shell').classList.add('hidden');
-      document.getElementById('login-card').classList.remove('hidden');
-      document.getElementById('login-msg').textContent = message;
+    // Modal Ganti Password
+    const pwModal = document.getElementById("passwordModal");
+    const pwModalTitle = document.getElementById("pwModalTitle");
+    const pwModalDesc = document.getElementById("pwModalDesc");
+    const currentPwGroup = document.getElementById("currentPwGroup");
+    const currentPwInput = document.getElementById("currentPasswordInput");
+    const newPwInput = document.getElementById("newPasswordInput");
+    const confirmPwInput = document.getElementById("confirmPasswordInput");
+    const pwModalMsg = document.getElementById("pwModalMsg");
+    const btnCancelPwModal = document.getElementById("btnCancelPwModal");
+    const btnSavePassword = document.getElementById("btnSavePassword");
+
+    function openPasswordModal({ forced = false } = {}) {
+      isForcedPasswordChange = forced;
+      pwModalMsg.textContent = "";
+      pwModalMsg.className = "msg-err";
+      currentPwInput.value = "";
+      newPwInput.value = "";
+      confirmPwInput.value = "";
+
+      if (forced) {
+        pwModalTitle.textContent = "Wajib Perbarui Password";
+        pwModalDesc.textContent = "Akun baru harus mengganti password awal sebelum masuk ke dashboard.";
+        currentPwGroup.style.display = "none";
+        btnCancelPwModal.style.display = "none";
+      } else {
+        pwModalTitle.textContent = "Ganti Password";
+        pwModalDesc.textContent = "Masukkan password lama dan password baru Anda (minimal 6 karakter).";
+        currentPwGroup.style.display = "block";
+        btnCancelPwModal.style.display = "inline-block";
+      }
+      pwModal.classList.add("open");
     }
 
-    async function hydrateStaffSession(user) {
-      const msg = document.getElementById('login-msg');
-      msg.textContent = 'Memeriksa sesi staf...';
+    document.getElementById("btnOpenChangePassword")?.addEventListener("click", () => {
+      openPasswordModal({ forced: false });
+    });
 
-      const sSnap = await getDoc(doc(db, 'staff_users', user.uid));
-      if (!sSnap.exists() || sSnap.data().active !== true) {
-        await signOut(auth);
-        showLoginView('Akun belum terdaftar atau tidak aktif di staff_users.');
+    btnCancelPwModal?.addEventListener("click", () => {
+      if (isForcedPasswordChange) return;
+      pwModal.classList.remove("open");
+    });
+
+    btnSavePassword?.addEventListener("click", async () => {
+      const user = auth.currentUser;
+      if (!user) return;
+
+      const oldPw = currentPwInput.value.trim();
+      const newPw = newPwInput.value.trim();
+      const confPw = confirmPwInput.value.trim();
+
+      pwModalMsg.className = "msg-err";
+      if (!isForcedPasswordChange && !oldPw) {
+        pwModalMsg.textContent = "Password lama wajib diisi.";
+        return;
+      }
+      if (newPw.length < 6) {
+        pwModalMsg.textContent = "Password baru minimal 6 karakter.";
+        return;
+      }
+      if (newPw !== confPw) {
+        pwModalMsg.textContent = "Konfirmasi password baru tidak sama.";
         return;
       }
 
-      const email = user.email || document.getElementById('staff-email').value.trim();
+      btnSavePassword.disabled = true;
+      pwModalMsg.textContent = "Menyimpan password...";
+
+      try {
+        if (!isForcedPasswordChange) {
+          const cred = EmailAuthProvider.credential(user.email, oldPw);
+          await reauthenticateWithCredential(user, cred);
+        }
+
+        await updatePassword(user, newPw);
+        await updateDoc(doc(db, "staff_users", user.uid), {
+          mustChangePassword: false,
+          passwordChangedAt: serverTimestamp()
+        });
+
+        if (staffProfile) staffProfile.mustChangePassword = false;
+        pwModalMsg.className = "msg-ok";
+        pwModalMsg.textContent = "Password berhasil diperbarui.";
+        isForcedPasswordChange = false;
+        setTimeout(() => pwModal.classList.remove("open"), 700);
+      } catch (err) {
+        pwModalMsg.className = "msg-err";
+        pwModalMsg.textContent =
+          err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential"
+            ? "Password lama salah."
+            : "Gagal mengganti password: " + (err?.message || err);
+      } finally {
+        btnSavePassword.disabled = false;
+      }
+    });
+
+    document.getElementById("btnForgotPassword")?.addEventListener("click", async () => {
+      const emailEl = document.getElementById("staff-email");
+      const email = (emailEl?.value || prompt("Masukkan email login kasir Anda:") || "").trim();
+      if (!email) return;
+
+      try {
+        await sendPasswordResetEmail(auth, email);
+        alert(`Link reset password sudah dikirim ke ${email}. Silakan cek inbox atau folder spam.`);
+      } catch (err) {
+        alert("Gagal mengirim link reset: " + (err?.message || err));
+      }
+    });
+
+    function showLoginView(message = "") {
+      if (unsubOrders) { unsubOrders(); unsubOrders = null; }
+      pwModal.classList.remove("open");
+      isForcedPasswordChange = false;
+      staffProfile = null;
+      document.getElementById("app-shell").classList.add("hidden");
+      document.getElementById("login-card").classList.remove("hidden");
+      document.getElementById("login-msg").textContent = message;
+    }
+
+    async function hydrateStaffSession(user, { isFreshLogin = false } = {}) {
+      const msg = document.getElementById("login-msg");
+      msg.textContent = "Memeriksa sesi staf...";
+
+      const sSnap = await getDoc(doc(db, "staff_users", user.uid));
+      if (!sSnap.exists() || sSnap.data().active !== true) {
+        clearCashierSessionMarks();
+        await signOut(auth);
+        showLoginView("Akun belum terdaftar atau tidak aktif di staff_users.");
+        return;
+      }
+
+      if (isFreshLogin || !localStorage.getItem(SESSION_KEY_DATE)) {
+        markCashierSessionStart();
+      }
+
+      const expired = await checkDailyAutoLogout();
+      if (expired) return;
+
+      const email = user.email || document.getElementById("staff-email").value.trim();
       localStorage.setItem("aladdin_staff_email", email);
       staffProfile = { uid: user.uid, email, ...sSnap.data() };
 
-      document.getElementById('login-card').classList.add('hidden');
-      document.getElementById('app-shell').classList.remove('hidden');
-      document.getElementById('staff-info').textContent = `${staffProfile.name || email} (${staffProfile.role || 'staff'})`;
-      document.getElementById('staff-meta').textContent = `Cabang: ${staffProfile.branchName || 'Semua'} • ${email}`;
+      document.getElementById("login-card").classList.add("hidden");
+      document.getElementById("app-shell").classList.remove("hidden");
+      document.getElementById("staff-info").textContent = `${staffProfile.name || email} (${staffProfile.role || "staff"})`;
+      document.getElementById("staff-meta").textContent = `Cabang: ${staffProfile.branchName || "Semua"} • ${email}`;
       listenOrders();
+
+      if (staffProfile.mustChangePassword === true) {
+        openPasswordModal({ forced: true });
+      }
     }
 
     window.loginStaff = async () => {
-      const email = document.getElementById('staff-email').value.trim();
-      const pass = document.getElementById('staff-pass').value;
-      const msg = document.getElementById('login-msg');
-      msg.textContent = 'Memeriksa akun...';
+      const email = document.getElementById("staff-email").value.trim();
+      const pass = document.getElementById("staff-pass").value;
+      const msg = document.getElementById("login-msg");
+      msg.textContent = "Memeriksa akun...";
       manualLogout = false;
 
       try {
         await setPersistence(auth, browserLocalPersistence);
         const cred = await signInWithEmailAndPassword(auth, email, pass);
-        await hydrateStaffSession(cred.user);
+        await hydrateStaffSession(cred.user, { isFreshLogin: true });
       } catch (e) {
-        msg.textContent = e.message || 'Gagal login.';
+        msg.textContent = e.message || "Gagal login.";
       }
     };
 
     window.logoutStaff = async () => {
       manualLogout = true;
+      clearCashierSessionMarks();
       await stopScanner();
       if (unsubOrders) { unsubOrders(); unsubOrders = null; }
       await signOut(auth);
-      showLoginView('Anda telah logout.');
+      showLoginView("Anda telah logout.");
     };
 
     window.refreshDashboard = async (showFeedback = true) => {
       if (!auth.currentUser || isRefreshing) return;
       isRefreshing = true;
 
-      const btn = document.getElementById('btn-refresh');
-      const banner = document.getElementById('ptr-banner');
-      if (btn) { btn.disabled = true; btn.textContent = 'Refreshing...'; }
-      if (banner) { banner.textContent = 'Merefresh data...'; banner.classList.add('visible'); }
+      const btn = document.getElementById("btn-refresh");
+      const banner = document.getElementById("ptr-banner");
+      if (btn) { btn.disabled = true; btn.textContent = "Refreshing..."; }
+      if (banner) { banner.textContent = "Merefresh data..."; banner.classList.add("visible"); }
 
       try {
-        const sSnap = await getDoc(doc(db, 'staff_users', auth.currentUser.uid));
+        if (await checkDailyAutoLogout()) return;
+
+        const sSnap = await getDoc(doc(db, "staff_users", auth.currentUser.uid));
         if (!sSnap.exists() || sSnap.data().active !== true) {
+          clearCashierSessionMarks();
           await signOut(auth);
-          showLoginView('Sesi staf tidak aktif lagi.');
+          showLoginView("Sesi staf tidak aktif lagi.");
           return;
         }
-        staffProfile = { uid: auth.currentUser.uid, email: auth.currentUser.email || staffProfile?.email || '', ...sSnap.data() };
-        document.getElementById('staff-info').textContent = `${staffProfile.name || staffProfile.email} (${staffProfile.role || 'staff'})`;
-        document.getElementById('staff-meta').textContent = `Cabang: ${staffProfile.branchName || 'Semua'} • ${staffProfile.email}`;
+        staffProfile = { uid: auth.currentUser.uid, email: auth.currentUser.email || staffProfile?.email || "", ...sSnap.data() };
+        document.getElementById("staff-info").textContent = `${staffProfile.name || staffProfile.email} (${staffProfile.role || "staff"})`;
+        document.getElementById("staff-meta").textContent = `Cabang: ${staffProfile.branchName || "Semua"} • ${staffProfile.email}`;
         listenOrders();
 
-        if (document.getElementById('qr-raw').value.trim()) {
+        if (document.getElementById("panel-audit")?.classList.contains("active")) {
+          await loadAuditLogs();
+        }
+        if (document.getElementById("qr-raw").value.trim()) {
           await resolveMember();
         }
         if (showFeedback && banner) {
-          banner.textContent = 'Data berhasil di-refresh';
+          banner.textContent = "Data berhasil di-refresh";
           await new Promise((r) => setTimeout(r, 700));
         }
       } finally {
         if (banner) {
-          banner.classList.remove('visible');
-          banner.textContent = 'Tarik ke bawah untuk refresh...';
+          banner.classList.remove("visible");
+          banner.textContent = "Tarik ke bawah untuk refresh...";
         }
-        if (btn) { btn.disabled = false; btn.textContent = 'Refresh'; }
+        if (btn) { btn.disabled = false; btn.textContent = "Refresh"; }
         isRefreshing = false;
       }
     };
 
     function listenOrders() {
       if (unsubOrders) unsubOrders();
-      document.getElementById('orders-list').innerHTML = '<div class="card">Memuat antrean...</div>';
-      const base = collection(db, 'orders');
-      const q = query(base, where('status', '==', 'pending'));
+      document.getElementById("orders-list").innerHTML = '<div class="card">Memuat antrean...</div>';
+      const base = collection(db, "orders");
+      const q = query(base, where("status", "==", "pending"));
 
       unsubOrders = onSnapshot(q, (snap) => {
-        const box = document.getElementById('orders-list');
+        const box = document.getElementById("orders-list");
         orderCopyMap.clear();
         const rows = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((o) => {
-            if (!staffProfile || staffProfile.role === 'manager' || !staffProfile.branchName) return true;
-            return (o.branchName || '').trim() === staffProfile.branchName.trim();
+            if (!staffProfile || staffProfile.role === "manager" || !staffProfile.branchName) return true;
+            return (o.branchName || "").trim() === staffProfile.branchName.trim();
           })
           .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
 
@@ -384,12 +737,12 @@
           const autoPts = Math.floor(origTotal / 10000);
           return `
             <div class="card">
-              <div class="row"><strong>${escapeHtml(o.orderCode || o.id)}</strong><span class="badge">${escapeHtml(o.branchName || '-')}</span></div>
-              <div class="sub">Tamu: ${escapeHtml(o.guestName || '-')} | Meja: ${escapeHtml(o.tableNumber || '-')} | UserID: ${escapeHtml(o.userId || '-')} | Total Awal: Rp ${formatThousands(origTotal)}</div>
+              <div class="row"><strong>${escapeHtml(o.orderCode || o.id)}</strong><span class="badge">${escapeHtml(o.branchName || "-")}</span></div>
+              <div class="sub">Tamu: ${escapeHtml(o.guestName || "-")} | Meja: ${escapeHtml(o.tableNumber || "-")} | UserID: ${escapeHtml(o.userId || "-")} | Total Awal: Rp ${formatThousands(origTotal)}</div>
               ${renderItemsHtml(o.id, o)}
               <div class="grid2">
-                <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="text" inputmode="numeric" value="${origTotal > 0 ? formatThousands(origTotal) : ''}" oninput="syncOrderPts('${o.id}')" /></div>
-                <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="text" inputmode="numeric" value="${autoPts > 0 ? formatThousands(autoPts) : ''}" oninput="onOrderPtsInput('${o.id}')" /></div>
+                <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="text" inputmode="numeric" value="${origTotal > 0 ? formatThousands(origTotal) : ""}" oninput="syncOrderPts('${o.id}')" /></div>
+                <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="text" inputmode="numeric" value="${autoPts > 0 ? formatThousands(autoPts) : ""}" oninput="onOrderPtsInput('${o.id}')" /></div>
               </div>
               <label>Alasan Koreksi / Pembatalan</label>
               <input id="rsn-${o.id}" placeholder="Contoh: Update Price / Pembaruan Harga" />
@@ -398,68 +751,68 @@
                 <button class="btn-danger" onclick="cancelOrder(event, '${o.id}')">Batalkan Order</button>
               </div>
             </div>`;
-        }).join('');
+        }).join("");
       }, (err) => {
-        document.getElementById('orders-list').innerHTML =
+        document.getElementById("orders-list").innerHTML =
           `<div class="card">Gagal memuat order: ${escapeHtml(err.message)}</div>`;
       });
     }
 
     window.syncOrderPts = (id) => {
-      const totEl = document.getElementById('tot-' + id);
-      const ptsEl = document.getElementById('pts-' + id);
+      const totEl = document.getElementById("tot-" + id);
+      const ptsEl = document.getElementById("pts-" + id);
       const rawTotal = parseDigits(totEl?.value);
-      if (totEl) totEl.value = rawTotal > 0 ? formatThousands(rawTotal) : '';
+      if (totEl) totEl.value = rawTotal > 0 ? formatThousands(rawTotal) : "";
       const autoPts = Math.max(0, Math.floor(rawTotal / 10000));
-      if (ptsEl) ptsEl.value = autoPts > 0 ? formatThousands(autoPts) : '';
+      if (ptsEl) ptsEl.value = autoPts > 0 ? formatThousands(autoPts) : "";
     };
 
     window.onOrderPtsInput = (id) => {
-      const ptsEl = document.getElementById('pts-' + id);
+      const ptsEl = document.getElementById("pts-" + id);
       const rawPts = parseDigits(ptsEl?.value);
-      if (ptsEl) ptsEl.value = rawPts > 0 ? formatThousands(rawPts) : '';
+      if (ptsEl) ptsEl.value = rawPts > 0 ? formatThousands(rawPts) : "";
     };
 
     window.approveWithCorrection = async (ev, orderId, originalTotal) => {
       const btn = ev?.currentTarget || ev?.target;
-      const finalTotal = parseDigits(document.getElementById('tot-' + orderId)?.value);
-      const finalPts = parseDigits(document.getElementById('pts-' + orderId)?.value);
-      const reason = (document.getElementById('rsn-' + orderId)?.value || '').trim();
+      const finalTotal = parseDigits(document.getElementById("tot-" + orderId)?.value);
+      const finalPts = parseDigits(document.getElementById("pts-" + orderId)?.value);
+      const reason = (document.getElementById("rsn-" + orderId)?.value || "").trim();
       const autoPts = Math.floor(finalTotal / 10000);
 
       if ((finalTotal !== originalTotal || finalPts !== autoPts) && !reason) {
-        return alert('Isi alasan koreksi karena nominal atau poin diubah.');
+        return alert("Isi alasan koreksi karena nominal atau poin diubah.");
       }
 
-      if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
+      if (btn) { btn.disabled = true; btn.textContent = "Memproses..."; }
       try {
-        const orderRef = doc(db, 'orders', orderId);
-        let resultMsg = 'Order di-approve.';
+        const orderRef = doc(db, "orders", orderId);
+        let resultMsg = "Order di-approve.";
 
         await runTransaction(db, async (tx) => {
           const oSnap = await tx.get(orderRef);
-          if (!oSnap.exists()) throw new Error('Order tidak ditemukan di Firestore.');
+          if (!oSnap.exists()) throw new Error("Order tidak ditemukan di Firestore.");
           const o = oSnap.data();
-          if (o.status === 'completed' || o.pointsAwarded === true) {
-            resultMsg = 'Order ini sudah pernah di-approve sebelumnya.';
+          if (o.status === "completed" || o.pointsAwarded === true) {
+            resultMsg = "Order ini sudah pernah di-approve sebelumnya.";
             return;
           }
-          if (o.status === 'cancelled') {
-            resultMsg = 'Order ini sudah dibatalkan.';
+          if (o.status === "cancelled") {
+            resultMsg = "Order ini sudah dibatalkan.";
             return;
           }
 
-          const uid = String(o.userId || '').trim();
+          const uid = String(o.userId || "").trim();
           let curPts = 0;
           let userRef = null;
           if (uid && finalPts > 0) {
-            userRef = doc(db, 'users', uid);
+            userRef = doc(db, "users", uid);
             const uSnap = await tx.get(userRef);
             curPts = Number(uSnap.data()?.points || 0);
           }
 
           tx.update(orderRef, {
-            status: 'completed',
+            status: "completed",
             pointsAwarded: true,
             originalGrandTotal: originalTotal,
             finalGrandTotal: finalTotal,
@@ -467,133 +820,166 @@
             pointsAwardedValue: finalPts,
             adjustmentReason: reason,
             approvedByUid: staffProfile.uid,
-            approvedByEmail: staffProfile.email || '',
+            approvedByEmail: staffProfile.email || "",
+            approvedByName: staffProfile.name || "",
             approvedAt: serverTimestamp()
           });
 
           if (userRef && finalPts > 0) {
             tx.set(userRef, { points: curPts + finalPts, updatedAt: serverTimestamp() }, { merge: true });
-            tx.set(doc(db, 'users', uid, 'points_history', 'order_' + orderId), {
-              title: `Order ${o.orderCode || orderId} (${o.branchName || ''})${reason ? ' • Koreksi' : ''}`,
+            tx.set(doc(db, "users", uid, "points_history", "order_" + orderId), {
+              title: `Order ${o.orderCode || orderId} (${o.branchName || ""})${reason ? " • Koreksi" : ""}`,
               points: finalPts,
               finalGrandTotal: finalTotal,
-              type: 'order',
+              type: "order",
               orderId,
-              approvedByEmail: staffProfile.email || '',
+              approvedByUid: staffProfile.uid,
+              approvedByEmail: staffProfile.email || "",
+              approvedByName: staffProfile.name || "",
               createdAt: serverTimestamp()
             });
           }
-        });
 
-        alert(resultMsg);
-      } catch (e) {
-        alert('Gagal approve: ' + (e?.message || e));
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Approve & Tambah Poin'; }
-      }
-    };
-
-    window.cancelOrder = async (ev, orderId) => {
-      const btn = ev?.currentTarget || ev?.target;
-      const reasonInput = (document.getElementById('rsn-' + orderId)?.value || '').trim();
-      const confirmed = confirm('Batalkan order ini? Poin tidak akan ditambahkan.');
-      if (!confirmed) return;
-
-      const reason = reasonInput || 'Dibatalkan oleh kasir/waiter';
-      if (btn) { btn.disabled = true; btn.textContent = 'Membatalkan...'; }
-
-      try {
-        const orderRef = doc(db, 'orders', orderId);
-        let resultMsg = 'Order berhasil dibatalkan.';
-
-        await runTransaction(db, async (tx) => {
-          const oSnap = await tx.get(orderRef);
-          if (!oSnap.exists()) throw new Error('Order tidak ditemukan di Firestore.');
-          const o = oSnap.data();
-
-          if (o.status === 'completed' || o.pointsAwarded === true) {
-            resultMsg = 'Order sudah di-approve (completed) dan tidak bisa dibatalkan dari tombol ini.';
-            return;
-          }
-          if (o.status === 'cancelled') {
-            resultMsg = 'Order ini sudah dibatalkan sebelumnya.';
-            return;
-          }
-
-          tx.update(orderRef, {
-            status: 'cancelled',
-            pointsAwarded: false,
-            pointsAwardedValue: 0,
-            cancelReason: reason,
-            cancelledByUid: staffProfile.uid,
-            cancelledByEmail: staffProfile.email || '',
-            cancelledAt: serverTimestamp()
-          });
-
-          tx.set(doc(db, 'staff_audit_logs', 'cancel_' + orderId), {
-            action: 'cancel_order',
+          tx.set(doc(db, "staff_audit_logs", "approve_" + orderId), {
+            action: "approve_order",
             orderId,
             orderCode: o.orderCode || orderId,
             staffUid: staffProfile.uid,
-            staffEmail: staffProfile.email || '',
-            branchName: o.branchName || staffProfile.branchName || '',
-            targetUserId: o.userId || '',
-            reason,
+            staffEmail: staffProfile.email || "",
+            staffName: staffProfile.name || "",
+            branchName: o.branchName || staffProfile.branchName || "",
+            targetUserId: uid,
+            originalGrandTotal: originalTotal,
+            finalGrandTotal: finalTotal,
+            pointsAwardedValue: finalPts,
+            adjustmentReason: reason,
             createdAt: serverTimestamp()
           });
         });
 
         alert(resultMsg);
       } catch (e) {
-        alert('Gagal membatalkan order: ' + (e?.message || e));
+        alert("Gagal approve: " + (e?.message || e));
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Batalkan Order'; }
+        if (btn) { btn.disabled = false; btn.textContent = "Approve & Tambah Poin"; }
+      }
+    };
+
+    window.cancelOrder = async (ev, orderId) => {
+      const btn = ev?.currentTarget || ev?.target;
+      const reasonInput = (document.getElementById("rsn-" + orderId)?.value || "").trim();
+      const confirmed = confirm("Batalkan order ini? Poin tidak akan ditambahkan.");
+      if (!confirmed) return;
+
+      const reason = reasonInput || "Dibatalkan oleh kasir/waiter";
+      if (btn) { btn.disabled = true; btn.textContent = "Membatalkan..."; }
+
+      try {
+        const orderRef = doc(db, "orders", orderId);
+        let resultMsg = "Order berhasil dibatalkan.";
+
+        await runTransaction(db, async (tx) => {
+          const oSnap = await tx.get(orderRef);
+          if (!oSnap.exists()) throw new Error("Order tidak ditemukan di Firestore.");
+          const o = oSnap.data();
+
+          if (o.status === "completed" || o.pointsAwarded === true) {
+            resultMsg = "Order sudah di-approve (completed) dan tidak bisa dibatalkan dari tombol ini.";
+            return;
+          }
+          if (o.status === "cancelled") {
+            resultMsg = "Order ini sudah dibatalkan sebelumnya.";
+            return;
+          }
+
+          tx.update(orderRef, {
+            status: "cancelled",
+            pointsAwarded: false,
+            pointsAwardedValue: 0,
+            cancelReason: reason,
+            cancelledByUid: staffProfile.uid,
+            cancelledByEmail: staffProfile.email || "",
+            cancelledByName: staffProfile.name || "",
+            cancelledAt: serverTimestamp()
+          });
+
+          tx.set(doc(db, "staff_audit_logs", "cancel_" + orderId), {
+            action: "cancel_order",
+            orderId,
+            orderCode: o.orderCode || orderId,
+            staffUid: staffProfile.uid,
+            staffEmail: staffProfile.email || "",
+            staffName: staffProfile.name || "",
+            branchName: o.branchName || staffProfile.branchName || "",
+            targetUserId: o.userId || "",
+            pointsAwardedValue: 0,
+            cancelReason: reason,
+            createdAt: serverTimestamp()
+          });
+        });
+
+        alert(resultMsg);
+      } catch (e) {
+        alert("Gagal membatalkan order: " + (e?.message || e));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Batalkan Order"; }
       }
     };
 
     window.resolveMember = async () => {
-      const raw = document.getElementById('qr-raw').value.trim();
+      const raw = document.getElementById("qr-raw").value.trim();
       if (!raw) return;
-      const parts = raw.split('_');
+      const parts = raw.split("_");
       const code = parts.length >= 4 ? parts[parts.length - 1] : raw;
 
-      let snap = await getDoc(doc(db, 'users', raw));
+      let snap = await getDoc(doc(db, "users", raw));
       if (!snap.exists()) {
-        const qs = await getDocs(query(collection(db, 'users'), where('memberCode', '==', code), limit(1)));
+        const qs = await getDocs(query(collection(db, "users"), where("memberCode", "==", code), limit(1)));
         if (!qs.empty) snap = qs.docs[0];
       }
       if (!snap.exists()) {
         resolvedUser = null;
-        document.getElementById('member-preview').textContent = 'Member tidak ditemukan.';
+        document.getElementById("member-preview").textContent = "Member tidak ditemukan.";
         return;
       }
       const d = snap.data();
-      resolvedUser = { id: snap.id, name: d.name || d.fullName || 'Member', points: Number(d.points || 0) };
-      document.getElementById('member-preview').textContent = `Terpilih: ${resolvedUser.name} (${resolvedUser.id}) • Saldo: ${formatThousands(resolvedUser.points)} pts`;
+      resolvedUser = { id: snap.id, name: d.name || d.fullName || "Member", points: Number(d.points || 0) };
+      document.getElementById("member-preview").textContent = `Terpilih: ${resolvedUser.name} (${resolvedUser.id}) • Saldo: ${formatThousands(resolvedUser.points)} pts`;
     };
 
     window.submitManualQr = async () => {
       if (!resolvedUser) await resolveMember();
-      if (!resolvedUser) return alert('Pilih member terlebih dahulu.');
-      const pts = parseDigits(document.getElementById('manual-points').value);
-      const total = parseDigits(document.getElementById('manual-total').value);
-      const note = document.getElementById('manual-note').value.trim() || 'Manual QR Point';
-      if (pts <= 0) return alert('Poin harus > 0.');
+      if (!resolvedUser) return alert("Pilih member terlebih dahulu.");
+      const pts = parseDigits(document.getElementById("manual-points").value);
+      const total = parseDigits(document.getElementById("manual-total").value);
+      const note = document.getElementById("manual-note").value.trim() || "Manual QR Point";
+      if (pts <= 0) return alert("Poin harus > 0.");
 
-      const userRef = doc(db, 'users', resolvedUser.id);
-      const histId = 'manual_' + Date.now();
+      const userRef = doc(db, "users", resolvedUser.id);
+      const histId = "manual_" + Date.now();
       await runTransaction(db, async (tx) => {
         const uSnap = await tx.get(userRef);
         const cur = Number(uSnap.data()?.points || 0);
         tx.set(userRef, { points: cur + pts, updatedAt: serverTimestamp() }, { merge: true });
-        tx.set(doc(db, 'users', resolvedUser.id, 'points_history', histId), {
-          title: note, points: pts, grandTotal: total, type: 'manual_qr',
-          createdByEmail: staffProfile.email || '', createdAt: serverTimestamp()
+        tx.set(doc(db, "users", resolvedUser.id, "points_history", histId), {
+          title: note, points: pts, grandTotal: total, type: "manual_qr",
+          createdByUid: staffProfile.uid,
+          createdByEmail: staffProfile.email || "",
+          createdByName: staffProfile.name || "",
+          createdAt: serverTimestamp()
         });
-        tx.set(doc(db, 'staff_audit_logs', histId), {
-          staffUid: staffProfile.uid, staffEmail: staffProfile.email || '',
-          branchName: staffProfile.branchName || '', targetUserId: resolvedUser.id,
-          points: pts, grandTotal: total, note, createdAt: serverTimestamp()
+        tx.set(doc(db, "staff_audit_logs", histId), {
+          action: "manual_qr",
+          staffUid: staffProfile.uid,
+          staffEmail: staffProfile.email || "",
+          staffName: staffProfile.name || "",
+          branchName: staffProfile.branchName || "",
+          targetUserId: resolvedUser.id,
+          points: pts,
+          pointsAwardedValue: pts,
+          grandTotal: total,
+          note,
+          createdAt: serverTimestamp()
         });
       });
 
@@ -603,9 +989,9 @@
 
     window.startScanner = async () => {
       if (qrScanner) return;
-      qrScanner = new Html5Qrcode('qr-reader');
-      await qrScanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, (text) => {
-        document.getElementById('qr-raw').value = text;
+      qrScanner = new Html5Qrcode("qr-reader");
+      await qrScanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 220 }, (text) => {
+        document.getElementById("qr-raw").value = text;
         stopScanner();
         resolveMember();
       });
@@ -618,11 +1004,164 @@
       qrScanner = null;
     };
 
+    // Riwayat Poin & Audit Log
+    function labelAction(action) {
+      if (action === "approve_order") return '<span class="badge-approve">Approve Order</span>';
+      if (action === "manual_qr") return '<span class="badge-manual">Manual QR</span>';
+      if (action === "cancel_order") return '<span class="badge-cancel">Cancel Order</span>';
+      return escapeHtml(action || "-");
+    }
+
+    async function loadAuditLogs() {
+      const tbody = document.getElementById("auditTableBody");
+      if (!tbody || !staffProfile) return;
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:18px;">Memuat riwayat...</td></tr>';
+
+      try {
+        const isAdmin = ["admin", "manager", "owner"].includes(String(staffProfile?.role || "").toLowerCase());
+        const colRef = collection(db, "staff_audit_logs");
+
+        const q = isAdmin
+          ? query(colRef, orderBy("createdAt", "desc"), limit(250))
+          : query(
+              colRef,
+              where("branchName", "==", staffProfile?.branchName || ""),
+              orderBy("createdAt", "desc"),
+              limit(250)
+            );
+
+        const snap = await getDocs(q);
+        allAuditLogs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+        const staffSelect = document.getElementById("auditStaffFilter");
+        if (staffSelect) {
+          const prev = staffSelect.value;
+          const map = new Map();
+          allAuditLogs.forEach(item => {
+            const key = item.staffEmail || item.staffUid || "";
+            if (!key) return;
+            const label = item.staffName ? `${item.staffName} (${item.staffEmail || ""})` : key;
+            map.set(key, label);
+          });
+          staffSelect.innerHTML = '<option value="">Semua Kasir</option>' +
+            Array.from(map.entries()).map(([k, lbl]) => `<option value="${escapeHtml(k)}">${escapeHtml(lbl)}</option>`).join("");
+          staffSelect.value = prev;
+        }
+
+        renderAuditLogs();
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="8" style="color:var(--danger); padding:14px;">Gagal memuat log: ${escapeHtml(err?.message || err)}</td></tr>`;
+      }
+    }
+
+    function renderAuditLogs() {
+      const fromStr = document.getElementById("auditFromDate")?.value || "";
+      const toStr = document.getElementById("auditToDate")?.value || "";
+      const staffKey = document.getElementById("auditStaffFilter")?.value || "";
+      const actionVal = document.getElementById("auditActionFilter")?.value || "";
+      const searchVal = (document.getElementById("auditSearch")?.value || "").trim().toLowerCase();
+
+      const fromDate = fromStr ? new Date(fromStr + "T00:00:00") : null;
+      const toDate = toStr ? new Date(toStr + "T23:59:59") : null;
+
+      filteredAuditLogs = allAuditLogs.filter(item => {
+        const d = item.createdAt?.toDate ? item.createdAt.toDate() : null;
+        if (fromDate && d && d < fromDate) return false;
+        if (toDate && d && d > toDate) return false;
+        if (staffKey && (item.staffEmail || item.staffUid) !== staffKey) return false;
+        if (actionVal && item.action !== actionVal) return false;
+        if (searchVal) {
+          const blob = [
+            item.orderCode, item.orderId, item.targetUserId,
+            item.staffName, item.staffEmail, item.adjustmentReason, item.cancelReason, item.note
+          ].join(" ").toLowerCase();
+          if (!blob.includes(searchVal)) return false;
+        }
+        return true;
+      });
+
+      let totalPts = 0, approveCount = 0, manualCount = 0, cancelCount = 0;
+      filteredAuditLogs.forEach(x => {
+        totalPts += Number(x.pointsAwardedValue ?? x.points ?? 0);
+        if (x.action === "approve_order") approveCount++;
+        else if (x.action === "manual_qr") manualCount++;
+        else if (x.action === "cancel_order") cancelCount++;
+      });
+
+      document.getElementById("sumTotalLogs").textContent = formatThousands(filteredAuditLogs.length);
+      document.getElementById("sumTotalPoints").textContent = formatThousands(totalPts);
+      document.getElementById("sumApproveCount").textContent = formatThousands(approveCount);
+      document.getElementById("sumManualCount").textContent = formatThousands(manualCount);
+      document.getElementById("sumCancelCount").textContent = formatThousands(cancelCount);
+
+      const tbody = document.getElementById("auditTableBody");
+      if (!filteredAuditLogs.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:18px;">Tidak ada data sesuai filter.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filteredAuditLogs.map(x => {
+        const refText = x.orderCode || x.orderId || x.targetUserId || "-";
+        const totalVal = x.finalGrandTotal ?? x.grandTotal ?? 0;
+        const ptsVal = x.pointsAwardedValue ?? x.points ?? 0;
+        const noteText = x.adjustmentReason || x.cancelReason || x.note || "-";
+        const kasirText = x.staffName
+          ? `${escapeHtml(x.staffName)}<br><small style="color:var(--muted);">${escapeHtml(x.staffEmail || "")}</small>`
+          : escapeHtml(x.staffEmail || x.staffUid || "-");
+
+        return `
+          <tr>
+            <td>${escapeHtml(formatDateTimeId(x.createdAt))}</td>
+            <td>${escapeHtml(x.branchName || "-")}</td>
+            <td>${labelAction(x.action)}</td>
+            <td>${kasirText}</td>
+            <td>${escapeHtml(refText)}</td>
+            <td>Rp ${formatThousands(totalVal)}</td>
+            <td>${formatThousands(ptsVal)}</td>
+            <td>${escapeHtml(noteText)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function exportAuditCsv() {
+      if (!filteredAuditLogs.length) return alert("Tidak ada data untuk di-export.");
+      const headers = ["Waktu", "Cabang", "Aksi", "Nama Kasir", "Email Kasir", "Referensi", "Total Final", "Poin", "Catatan"];
+      const rows = filteredAuditLogs.map(x => [
+        formatDateTimeId(x.createdAt),
+        x.branchName || "",
+        x.action || "",
+        x.staffName || "",
+        x.staffEmail || "",
+        x.orderCode || x.orderId || x.targetUserId || "",
+        x.finalGrandTotal ?? x.grandTotal ?? 0,
+        x.pointsAwardedValue ?? x.points ?? 0,
+        String(x.adjustmentReason || x.cancelReason || x.note || "").replace(/"/g, '""')
+      ]);
+
+      const csv = [headers, ...rows]
+        .map(r => r.map(v => `"${v}"`).join(","))
+        .join("\n");
+
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `audit-kasir-${getTodayKey()}.csv`;
+      a.click();
+    }
+
+    ["auditFromDate", "auditToDate", "auditStaffFilter", "auditActionFilter"].forEach(id => {
+      document.getElementById(id)?.addEventListener("change", renderAuditLogs);
+    });
+    document.getElementById("auditSearch")?.addEventListener("input", renderAuditLogs);
+    document.getElementById("btnRefreshAudit")?.addEventListener("click", loadAuditLogs);
+    document.getElementById("btnExportAuditCsv")?.addEventListener("click", exportAuditCsv);
+
     // Pull-to-refresh di HP (hanya saat sudah login dan posisi di paling atas)
     let ptrStartY = 0, ptrPulling = false;
-    const ptrBanner = document.getElementById('ptr-banner');
+    const ptrBanner = document.getElementById("ptr-banner");
 
-    document.addEventListener('touchstart', (e) => {
+    document.addEventListener("touchstart", (e) => {
       if (!auth.currentUser || isRefreshing) return;
       if (window.scrollY <= 0 && e.touches.length === 1) {
         ptrStartY = e.touches[0].clientY;
@@ -630,16 +1169,16 @@
       }
     }, { passive: true });
 
-    document.addEventListener('touchmove', (e) => {
+    document.addEventListener("touchmove", (e) => {
       if (!ptrPulling || isRefreshing) return;
       const dist = e.touches[0].clientY - ptrStartY;
       if (window.scrollY <= 0 && dist > 65) {
-        ptrBanner.textContent = 'Lepaskan untuk refresh...';
-        ptrBanner.classList.add('visible');
+        ptrBanner.textContent = "Lepaskan untuk refresh...";
+        ptrBanner.classList.add("visible");
       }
     }, { passive: true });
 
-    document.addEventListener('touchend', async (e) => {
+    document.addEventListener("touchend", async (e) => {
       if (!ptrPulling) return;
       const endY = e.changedTouches[0]?.clientY ?? ptrStartY;
       const dist = endY - ptrStartY;
@@ -648,8 +1187,8 @@
       if (window.scrollY <= 0 && dist > 85 && auth.currentUser && !isRefreshing) {
         await window.refreshDashboard(true);
       } else if (!isRefreshing) {
-        ptrBanner.classList.remove('visible');
-        ptrBanner.textContent = 'Tarik ke bawah untuk refresh...';
+        ptrBanner.classList.remove("visible");
+        ptrBanner.textContent = "Tarik ke bawah untuk refresh...";
       }
     }, { passive: true });
 
@@ -657,13 +1196,13 @@
     setPersistence(auth, browserLocalPersistence).catch(() => {});
     onAuthStateChanged(auth, async (user) => {
       if (!user) {
-        showLoginView(manualLogout ? 'Anda telah logout.' : 'Silakan login staf.');
+        showLoginView(manualLogout ? "Anda telah logout." : "Silakan login staf.");
         return;
       }
       try {
-        await hydrateStaffSession(user);
+        await hydrateStaffSession(user, { isFreshLogin: false });
       } catch {
-        showLoginView('Gagal memulihkan sesi staf. Silakan login ulang.');
+        showLoginView("Gagal memulihkan sesi staf. Silakan login ulang.");
       }
     });
   </script>
