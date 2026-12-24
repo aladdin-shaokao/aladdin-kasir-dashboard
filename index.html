@@ -392,7 +392,7 @@
                 <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="text" inputmode="numeric" value="${autoPts > 0 ? formatThousands(autoPts) : ''}" oninput="onOrderPtsInput('${o.id}')" /></div>
               </div>
               <label>Alasan Koreksi / Pembatalan</label>
-              <input id="rsn-${o.id}" placeholder="Contoh: salah pesan / konfirmasi harga market price (时价)" />
+              <input id="rsn-${o.id}" placeholder="Contoh: Update Price / Pembaruan Harga" />
               <div class="actions">
                 <button class="btn" onclick="approveWithCorrection(event, '${o.id}', ${origTotal})">Approve & Tambah Poin</button>
                 <button class="btn-danger" onclick="cancelOrder(event, '${o.id}')">Batalkan Order</button>
