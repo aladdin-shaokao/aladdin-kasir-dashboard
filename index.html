@@ -90,7 +90,7 @@
     }
     .audit-summary {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
       gap: 10px;
       margin-bottom: 12px;
     }
@@ -185,7 +185,10 @@
     <div id="panel-audit" class="panel">
       <div class="card">
         <div class="row" style="margin-bottom:10px;">
-          <strong>Riwayat Poin & Audit Kasir</strong>
+          <div>
+            <strong>Riwayat Poin & Audit Kasir</strong>
+            <div id="audit-scope-note" class="sub" style="margin:2px 0 0;">-</div>
+          </div>
           <div class="actions" style="margin-top:0;">
             <button type="button" id="btnRefreshAudit" class="btn-ghost">Muat Ulang</button>
             <button type="button" id="btnExportAuditCsv" class="btn">Export CSV</button>
@@ -214,6 +217,7 @@
         </div>
 
         <div class="audit-summary">
+          <div class="summary-box"><div class="label">Total Omset</div><div class="val" id="sumTotalOmset">Rp 0</div></div>
           <div class="summary-box"><div class="label">Total Aktivitas</div><div class="val" id="sumTotalLogs">0</div></div>
           <div class="summary-box"><div class="label">Total Poin Diberikan</div><div class="val" id="sumTotalPoints">0</div></div>
           <div class="summary-box"><div class="label">Approve Order</div><div class="val" id="sumApproveCount">0</div></div>
@@ -326,6 +330,10 @@
       localStorage.removeItem(SESSION_KEY_TS);
     }
 
+    function isAllBranchesRole(role) {
+      return ["admin", "owner"].includes(String(role || "").trim().toLowerCase());
+    }
+
     async function checkDailyAutoLogout() {
       if (!auth.currentUser) return false;
       const savedDate = localStorage.getItem(SESSION_KEY_DATE);
@@ -382,6 +390,10 @@
     function formatThousands(num) {
       const n = Math.max(0, Math.floor(Number(num) || 0));
       return n.toLocaleString("id-ID");
+    }
+
+    function formatRupiah(num) {
+      return "Rp " + formatThousands(num);
     }
 
     function formatDateTimeId(ts) {
@@ -626,6 +638,16 @@
       document.getElementById("login-msg").textContent = message;
     }
 
+    function updateAuditScopeNote() {
+      const noteEl = document.getElementById("audit-scope-note");
+      if (!noteEl || !staffProfile) return;
+      if (isAllBranchesRole(staffProfile.role)) {
+        noteEl.textContent = "Cakupan: Seluruh Cabang (Admin / Owner)";
+      } else {
+        noteEl.textContent = `Cakupan: Cabang ${staffProfile.branchName || "-"}`;
+      }
+    }
+
     async function hydrateStaffSession(user, { isFreshLogin = false } = {}) {
       const msg = document.getElementById("login-msg");
       msg.textContent = "Memeriksa sesi staf...";
@@ -653,6 +675,7 @@
       document.getElementById("app-shell").classList.remove("hidden");
       document.getElementById("staff-info").textContent = `${staffProfile.name || email} (${staffProfile.role || "staff"})`;
       document.getElementById("staff-meta").textContent = `Cabang: ${staffProfile.branchName || "Semua"} • ${email}`;
+      updateAuditScopeNote();
       listenOrders();
 
       if (staffProfile.mustChangePassword === true) {
@@ -707,6 +730,7 @@
         staffProfile = { uid: auth.currentUser.uid, email: auth.currentUser.email || staffProfile?.email || "", ...sSnap.data() };
         document.getElementById("staff-info").textContent = `${staffProfile.name || staffProfile.email} (${staffProfile.role || "staff"})`;
         document.getElementById("staff-meta").textContent = `Cabang: ${staffProfile.branchName || "Semua"} • ${staffProfile.email}`;
+        updateAuditScopeNote();
         listenOrders();
 
         if (document.getElementById("panel-audit")?.classList.contains("active")) {
@@ -741,7 +765,7 @@
         const rows = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((o) => {
-            if (!staffProfile || staffProfile.role === "manager" || !staffProfile.branchName) return true;
+            if (!staffProfile || isAllBranchesRole(staffProfile.role) || !staffProfile.branchName) return true;
             return (o.branchName || "").trim() === staffProfile.branchName.trim();
           })
           .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
@@ -1034,13 +1058,14 @@
     async function loadAuditLogs() {
       const tbody = document.getElementById("auditTableBody");
       if (!tbody || !staffProfile) return;
+      updateAuditScopeNote();
       tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:18px;">Memuat riwayat...</td></tr>';
 
       try {
-        const isAdmin = ["admin", "manager", "owner"].includes(String(staffProfile?.role || "").toLowerCase());
+        const allBranches = isAllBranchesRole(staffProfile?.role);
         const colRef = collection(db, "staff_audit_logs");
 
-        const q = isAdmin
+        const q = allBranches
           ? query(colRef, orderBy("createdAt", "desc"), limit(250))
           : query(
               colRef,
@@ -1091,7 +1116,7 @@
         if (actionVal && item.action !== actionVal) return false;
         if (searchVal) {
           const blob = [
-            item.orderCode, item.orderId, item.targetUserId,
+            item.orderCode, item.orderId, item.targetUserId, item.branchName,
             item.staffName, item.staffEmail, item.adjustmentReason, item.cancelReason, item.note
           ].join(" ").toLowerCase();
           if (!blob.includes(searchVal)) return false;
@@ -1099,14 +1124,19 @@
         return true;
       });
 
-      let totalPts = 0, approveCount = 0, manualCount = 0, cancelCount = 0;
+      let totalOmset = 0, totalPts = 0, approveCount = 0, manualCount = 0, cancelCount = 0;
       filteredAuditLogs.forEach(x => {
+        const finalTotal = Number(x.finalGrandTotal ?? x.grandTotal ?? 0);
+        if (x.action !== "cancel_order") {
+          totalOmset += finalTotal;
+        }
         totalPts += Number(x.pointsAwardedValue ?? x.points ?? 0);
         if (x.action === "approve_order") approveCount++;
         else if (x.action === "manual_qr") manualCount++;
         else if (x.action === "cancel_order") cancelCount++;
       });
 
+      document.getElementById("sumTotalOmset").textContent = formatRupiah(totalOmset);
       document.getElementById("sumTotalLogs").textContent = formatThousands(filteredAuditLogs.length);
       document.getElementById("sumTotalPoints").textContent = formatThousands(totalPts);
       document.getElementById("sumApproveCount").textContent = formatThousands(approveCount);
@@ -1121,7 +1151,7 @@
 
       tbody.innerHTML = filteredAuditLogs.map(x => {
         const refText = x.orderCode || x.orderId || x.targetUserId || "-";
-        const totalVal = x.finalGrandTotal ?? x.grandTotal ?? 0;
+        const totalVal = x.action === "cancel_order" ? 0 : (x.finalGrandTotal ?? x.grandTotal ?? 0);
         const ptsVal = x.pointsAwardedValue ?? x.points ?? 0;
         const noteText = x.adjustmentReason || x.cancelReason || x.note || "-";
         const kasirText = x.staffName
@@ -1135,7 +1165,7 @@
             <td>${labelAction(x.action)}</td>
             <td>${kasirText}</td>
             <td>${escapeHtml(refText)}</td>
-            <td>Rp ${formatThousands(totalVal)}</td>
+            <td>${escapeHtml(formatRupiah(totalVal))}</td>
             <td>${formatThousands(ptsVal)}</td>
             <td>${escapeHtml(noteText)}</td>
           </tr>
@@ -1153,10 +1183,13 @@
         x.staffName || "",
         x.staffEmail || "",
         x.orderCode || x.orderId || x.targetUserId || "",
-        x.finalGrandTotal ?? x.grandTotal ?? 0,
+        x.action === "cancel_order" ? 0 : (x.finalGrandTotal ?? x.grandTotal ?? 0),
         x.pointsAwardedValue ?? x.points ?? 0,
         String(x.adjustmentReason || x.cancelReason || x.note || "").replace(/"/g, '""')
       ]);
+
+      const totalOmset = rows.reduce((acc, r) => acc + (r[2] === "cancel_order" ? 0 : Number(r[6] || 0)), 0);
+      rows.push(["TOTAL OMSET", "", "", "", "", "", totalOmset, "", ""]);
 
       const csv = [headers, ...rows]
         .map(r => r.map(v => `"${v}"`).join(","))
