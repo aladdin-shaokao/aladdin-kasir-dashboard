@@ -8,7 +8,7 @@
   <style>
     :root { --bg:#0e0d0b; --card:#191714; --gold:#e8c282; --muted:#b8ae9c; --ok:#86efac; --danger:#f87171; --line:#3b3224; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: #fff; padding: 16px; }
+    body { margin: 0; background: var(--bg); color: #fff; padding: 16px; overscroll-behavior-y: contain; }
     h1 { margin: 0 0 4px; color: var(--gold); font-size: 20px; }
     .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
@@ -25,7 +25,7 @@
     input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: #fff; margin-top: 6px; }
     label { display: block; font-size: 12px; color: var(--muted); margin-top: 10px; }
     .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
     .tab { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; font-weight: 600; }
     .tab.active { background: var(--gold); color: #14110d; border-color: var(--gold); }
     .panel { display: none; }
@@ -33,9 +33,30 @@
     #qr-reader { width: 100%; max-width: 380px; margin: 10px auto; border-radius: 12px; overflow: hidden; }
     .log { font-size: 12px; color: var(--ok); margin-top: 10px; white-space: pre-wrap; }
     .hidden { display: none; }
+    #ptr-banner {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      margin: -16px -16px 12px;
+      padding: 0 16px;
+      height: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #231d14;
+      border-bottom: 1px solid var(--line);
+      color: var(--gold);
+      font-size: 12px;
+      font-weight: 700;
+      transition: height 0.15s ease;
+    }
+    #ptr-banner.visible { height: 42px; }
   </style>
 </head>
 <body>
+  <div id="ptr-banner">Tarik ke bawah untuk refresh...</div>
+
   <h1>Aladdin Kasir & Waiter Console</h1>
   <div class="sub">Database mandiri Firestore • Login Email Staf • Approve / Koreksi / Batal • QR Manual</div>
 
@@ -46,7 +67,7 @@
     </div>
     <div class="row" style="margin-top:12px;">
       <button class="btn" onclick="loginStaff()">Login Staf</button>
-      <span id="login-msg" class="sub" style="margin:0;"></span>
+      <span id="login-msg" class="sub" style="margin:0;">Memeriksa sesi...</span>
     </div>
   </div>
 
@@ -56,7 +77,10 @@
         <strong id="staff-info">-</strong>
         <div id="staff-meta" class="sub" style="margin:0;">-</div>
       </div>
-      <button class="btn-ghost" onclick="logoutStaff()">Logout</button>
+      <div class="actions" style="margin-top:0;">
+        <button id="btn-refresh" class="btn-ghost" onclick="refreshDashboard(true)">Refresh</button>
+        <button class="btn-ghost" onclick="logoutStaff()">Logout</button>
+      </div>
     </div>
 
     <div class="tabs">
@@ -84,11 +108,11 @@
         <div id="member-preview" class="sub" style="margin-top:8px;">Belum ada member terpilih.</div>
 
         <div class="grid2">
-          <div><label>Nominal Struk (Rp)</label><input id="manual-total" type="number" value="150000" oninput="syncManualPts()" /></div>
-          <div><label>Poin Masuk</label><input id="manual-points" type="number" value="15" /></div>
+          <div><label>Nominal Struk (Rp)</label><input id="manual-total" type="text" inputmode="numeric" placeholder="150.000" oninput="onManualTotalInput()" /></div>
+          <div><label>Poin Masuk</label><input id="manual-points" type="text" inputmode="numeric" placeholder="15" oninput="onManualPointsInput()" /></div>
         </div>
         <label>Catatan</label>
-        <input id="manual-note" value="Manual QR Point" />
+        <input id="manual-note" placeholder="Contoh: Meja 15 / Manual QR Point" />
         <button class="btn" style="margin-top:12px; width:100%;" onclick="submitManualQr()">Simpan Poin Manual</button>
         <div id="qr-log" class="log"></div>
       </div>
@@ -97,7 +121,10 @@
 
   <script type="module">
     import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { getAuth, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getAuth, signInWithEmailAndPassword, signOut,
+      onAuthStateChanged, setPersistence, browserLocalPersistence
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
     import {
       getFirestore, collection, query, where, onSnapshot,
       doc, getDoc, getDocs, limit, runTransaction, serverTimestamp
@@ -117,6 +144,7 @@
     const db = getFirestore(app);
 
     let staffProfile = null, unsubOrders = null, qrScanner = null, resolvedUser = null;
+    let manualLogout = false, isRefreshing = false;
     const orderCopyMap = new Map();
 
     const savedEmail = localStorage.getItem("aladdin_staff_email");
@@ -130,6 +158,43 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+    }
+
+    function parseDigits(val) {
+      const digits = String(val ?? "").replace(/\D/g, "");
+      return digits ? Number(digits) : 0;
+    }
+
+    function formatThousands(num) {
+      const n = Math.max(0, Math.floor(Number(num) || 0));
+      return n.toLocaleString("id-ID");
+    }
+
+    window.onManualTotalInput = () => {
+      const totalEl = document.getElementById("manual-total");
+      const ptsEl = document.getElementById("manual-points");
+      const rawTotal = parseDigits(totalEl.value);
+      totalEl.value = rawTotal > 0 ? formatThousands(rawTotal) : "";
+      const autoPts = Math.floor(rawTotal / 10000);
+      ptsEl.value = autoPts > 0 ? formatThousands(autoPts) : "";
+    };
+
+    window.onManualPointsInput = () => {
+      const ptsEl = document.getElementById("manual-points");
+      const rawPts = parseDigits(ptsEl.value);
+      ptsEl.value = rawPts > 0 ? formatThousands(rawPts) : "";
+    };
+
+    async function resetManualQrForm(successMessage) {
+      await stopScanner();
+      resolvedUser = null;
+      document.getElementById("qr-raw").value = "";
+      document.getElementById("member-preview").textContent = "Belum ada member terpilih.";
+      document.getElementById("manual-total").value = "";
+      document.getElementById("manual-points").value = "";
+      document.getElementById("manual-note").value = "";
+      document.getElementById("qr-log").textContent = successMessage;
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
     function normalizeItems(rawItems) {
@@ -200,40 +265,101 @@
       document.getElementById('panel-' + name).classList.add('active');
     };
 
+    function showLoginView(message = "") {
+      if (unsubOrders) { unsubOrders(); unsubOrders = null; }
+      staffProfile = null;
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('login-card').classList.remove('hidden');
+      document.getElementById('login-msg').textContent = message;
+    }
+
+    async function hydrateStaffSession(user) {
+      const msg = document.getElementById('login-msg');
+      msg.textContent = 'Memeriksa sesi staf...';
+
+      const sSnap = await getDoc(doc(db, 'staff_users', user.uid));
+      if (!sSnap.exists() || sSnap.data().active !== true) {
+        await signOut(auth);
+        showLoginView('Akun belum terdaftar atau tidak aktif di staff_users.');
+        return;
+      }
+
+      const email = user.email || document.getElementById('staff-email').value.trim();
+      localStorage.setItem("aladdin_staff_email", email);
+      staffProfile = { uid: user.uid, email, ...sSnap.data() };
+
+      document.getElementById('login-card').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('hidden');
+      document.getElementById('staff-info').textContent = `${staffProfile.name || email} (${staffProfile.role || 'staff'})`;
+      document.getElementById('staff-meta').textContent = `Cabang: ${staffProfile.branchName || 'Semua'} • ${email}`;
+      listenOrders();
+    }
+
     window.loginStaff = async () => {
       const email = document.getElementById('staff-email').value.trim();
       const pass = document.getElementById('staff-pass').value;
       const msg = document.getElementById('login-msg');
       msg.textContent = 'Memeriksa akun...';
+      manualLogout = false;
 
       try {
+        await setPersistence(auth, browserLocalPersistence);
         const cred = await signInWithEmailAndPassword(auth, email, pass);
-        const sSnap = await getDoc(doc(db, 'staff_users', cred.user.uid));
-        if (!sSnap.exists() || sSnap.data().active !== true) {
-          await signOut(auth);
-          msg.textContent = 'Akun belum terdaftar atau tidak aktif di staff_users.';
-          return;
-        }
-        localStorage.setItem("aladdin_staff_email", email);
-        staffProfile = { uid: cred.user.uid, ...sSnap.data() };
-        document.getElementById('login-card').classList.add('hidden');
-        document.getElementById('app-shell').classList.remove('hidden');
-        document.getElementById('staff-info').textContent = `${staffProfile.name || email} (${staffProfile.role || 'staff'})`;
-        document.getElementById('staff-meta').textContent = `Cabang: ${staffProfile.branchName || 'Semua'} • ${email}`;
-        listenOrders();
+        await hydrateStaffSession(cred.user);
       } catch (e) {
         msg.textContent = e.message || 'Gagal login.';
       }
     };
 
     window.logoutStaff = async () => {
-      if (unsubOrders) unsubOrders();
+      manualLogout = true;
+      await stopScanner();
+      if (unsubOrders) { unsubOrders(); unsubOrders = null; }
       await signOut(auth);
-      location.reload();
+      showLoginView('Anda telah logout.');
+    };
+
+    window.refreshDashboard = async (showFeedback = true) => {
+      if (!auth.currentUser || isRefreshing) return;
+      isRefreshing = true;
+
+      const btn = document.getElementById('btn-refresh');
+      const banner = document.getElementById('ptr-banner');
+      if (btn) { btn.disabled = true; btn.textContent = 'Refreshing...'; }
+      if (banner) { banner.textContent = 'Merefresh data...'; banner.classList.add('visible'); }
+
+      try {
+        const sSnap = await getDoc(doc(db, 'staff_users', auth.currentUser.uid));
+        if (!sSnap.exists() || sSnap.data().active !== true) {
+          await signOut(auth);
+          showLoginView('Sesi staf tidak aktif lagi.');
+          return;
+        }
+        staffProfile = { uid: auth.currentUser.uid, email: auth.currentUser.email || staffProfile?.email || '', ...sSnap.data() };
+        document.getElementById('staff-info').textContent = `${staffProfile.name || staffProfile.email} (${staffProfile.role || 'staff'})`;
+        document.getElementById('staff-meta').textContent = `Cabang: ${staffProfile.branchName || 'Semua'} • ${staffProfile.email}`;
+        listenOrders();
+
+        if (document.getElementById('qr-raw').value.trim()) {
+          await resolveMember();
+        }
+        if (showFeedback && banner) {
+          banner.textContent = 'Data berhasil di-refresh';
+          await new Promise((r) => setTimeout(r, 700));
+        }
+      } finally {
+        if (banner) {
+          banner.classList.remove('visible');
+          banner.textContent = 'Tarik ke bawah untuk refresh...';
+        }
+        if (btn) { btn.disabled = false; btn.textContent = 'Refresh'; }
+        isRefreshing = false;
+      }
     };
 
     function listenOrders() {
       if (unsubOrders) unsubOrders();
+      document.getElementById('orders-list').innerHTML = '<div class="card">Memuat antrean...</div>';
       const base = collection(db, 'orders');
       const q = query(base, where('status', '==', 'pending'));
 
@@ -243,7 +369,7 @@
         const rows = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((o) => {
-            if (staffProfile.role === 'manager' || !staffProfile.branchName) return true;
+            if (!staffProfile || staffProfile.role === 'manager' || !staffProfile.branchName) return true;
             return (o.branchName || '').trim() === staffProfile.branchName.trim();
           })
           .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
@@ -415,11 +541,6 @@
       }
     };
 
-    window.syncManualPts = () => {
-      const t = Number(document.getElementById('manual-total').value || 0);
-      document.getElementById('manual-points').value = Math.max(0, Math.floor(t / 10000));
-    };
-
     window.resolveMember = async () => {
       const raw = document.getElementById('qr-raw').value.trim();
       if (!raw) return;
@@ -438,14 +559,14 @@
       }
       const d = snap.data();
       resolvedUser = { id: snap.id, name: d.name || d.fullName || 'Member', points: Number(d.points || 0) };
-      document.getElementById('member-preview').textContent = `Terpilih: ${resolvedUser.name} (${resolvedUser.id}) • Saldo: ${resolvedUser.points} pts`;
+      document.getElementById('member-preview').textContent = `Terpilih: ${resolvedUser.name} (${resolvedUser.id}) • Saldo: ${formatThousands(resolvedUser.points)} pts`;
     };
 
     window.submitManualQr = async () => {
       if (!resolvedUser) await resolveMember();
       if (!resolvedUser) return alert('Pilih member terlebih dahulu.');
-      const pts = Number(document.getElementById('manual-points').value || 0);
-      const total = Number(document.getElementById('manual-total').value || 0);
+      const pts = parseDigits(document.getElementById('manual-points').value);
+      const total = parseDigits(document.getElementById('manual-total').value);
       const note = document.getElementById('manual-note').value.trim() || 'Manual QR Point';
       if (pts <= 0) return alert('Poin harus > 0.');
 
@@ -466,8 +587,8 @@
         });
       });
 
-      document.getElementById('qr-log').textContent = `Berhasil menambah +${pts} pts ke ${resolvedUser.name}.`;
-      await resolveMember();
+      const memberName = resolvedUser.name;
+      await resetManualQrForm(`Berhasil menambah +${formatThousands(pts)} pts ke ${memberName}. Form telah di-reset.`);
     };
 
     window.startScanner = async () => {
@@ -486,6 +607,55 @@
       await qrScanner.clear();
       qrScanner = null;
     };
+
+    // Pull-to-refresh di HP (hanya saat sudah login dan posisi di paling atas)
+    let ptrStartY = 0, ptrPulling = false;
+    const ptrBanner = document.getElementById('ptr-banner');
+
+    document.addEventListener('touchstart', (e) => {
+      if (!auth.currentUser || isRefreshing) return;
+      if (window.scrollY <= 0 && e.touches.length === 1) {
+        ptrStartY = e.touches[0].clientY;
+        ptrPulling = true;
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!ptrPulling || isRefreshing) return;
+      const dist = e.touches[0].clientY - ptrStartY;
+      if (window.scrollY <= 0 && dist > 65) {
+        ptrBanner.textContent = 'Lepaskan untuk refresh...';
+        ptrBanner.classList.add('visible');
+      }
+    }, { passive: true });
+
+    document.addEventListener('touchend', async (e) => {
+      if (!ptrPulling) return;
+      const endY = e.changedTouches[0]?.clientY ?? ptrStartY;
+      const dist = endY - ptrStartY;
+      ptrPulling = false;
+
+      if (window.scrollY <= 0 && dist > 85 && auth.currentUser && !isRefreshing) {
+        await window.refreshDashboard(true);
+      } else if (!isRefreshing) {
+        ptrBanner.classList.remove('visible');
+        ptrBanner.textContent = 'Tarik ke bawah untuk refresh...';
+      }
+    }, { passive: true });
+
+    // Pulihkan sesi otomatis setelah refresh halaman di web maupun HP
+    setPersistence(auth, browserLocalPersistence).catch(() => {});
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        showLoginView(manualLogout ? 'Anda telah logout.' : 'Silakan login staf.');
+        return;
+      }
+      try {
+        await hydrateStaffSession(user);
+      } catch {
+        showLoginView('Gagal memulihkan sesi staf. Silakan login ulang.');
+      }
+    });
   </script>
 </body>
 </html>
