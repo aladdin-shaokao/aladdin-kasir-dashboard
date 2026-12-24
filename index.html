@@ -15,6 +15,8 @@
     .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(232,194,130,.15); color: var(--gold); }
+    .badge-takeaway { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(251,191,36,.2); color: #fde68a; border: 1px solid rgba(251,191,36,.55); }
+    .badge-dinein { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(134,239,172,.16); color: var(--ok); border: 1px solid rgba(134,239,172,.45); }
     .btn { background: var(--gold); color: #14110d; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
     .btn-danger { background: rgba(248,113,113,.14); color: var(--danger); border: 1px solid rgba(248,113,113,.45); border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
     .btn-ghost { background: transparent; color: var(--gold); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
@@ -334,6 +336,43 @@
       return ["admin", "owner"].includes(String(role || "").trim().toLowerCase());
     }
 
+    function getOrderTypeInfo(orderData) {
+      const rawType = String(
+        orderData?.orderType ||
+        orderData?.serviceType ||
+        orderData?.diningType ||
+        orderData?.fulfillmentType ||
+        orderData?.orderMode ||
+        orderData?.deliveryType ||
+        orderData?.type ||
+        ""
+      ).trim().toLowerCase();
+
+      const tableRaw = String(orderData?.tableNumber ?? orderData?.tableNo ?? orderData?.table ?? "").trim();
+      const hasTable = tableRaw !== "" && tableRaw !== "-";
+
+      const explicitTakeAway =
+        orderData?.isTakeAway === true ||
+        orderData?.takeAway === true ||
+        ["take_away", "takeaway", "take-away", "bungkus", "pickup", "pick_up"].includes(rawType);
+
+      if (explicitTakeAway || (!hasTable && !["dine_in", "dinein", "dine-in", "makan_di_tempat"].includes(rawType))) {
+        return {
+          code: "take_away",
+          label: "Take Away",
+          badgeClass: "badge-takeaway",
+          tableLabel: hasTable ? tableRaw : "-"
+        };
+      }
+
+      return {
+        code: "dine_in",
+        label: "Dine In",
+        badgeClass: "badge-dinein",
+        tableLabel: hasTable ? tableRaw : "-"
+      };
+    }
+
     async function checkDailyAutoLogout() {
       if (!auth.currentUser) return false;
       const savedDate = localStorage.getItem(SESSION_KEY_DATE);
@@ -448,14 +487,15 @@
     }
 
     function renderItemsHtml(orderId, orderData) {
+      const orderType = getOrderTypeInfo(orderData);
       const items = normalizeItems(orderData.items);
       if (!items.length) {
-        orderCopyMap.set(orderId, `${orderData.orderCode || orderId} (Meja ${orderData.tableNumber || "-"}) - Detail item kosong di Firestore`);
+        orderCopyMap.set(orderId, `${orderData.orderCode || orderId} | Tipe: ${orderType.label} | Meja: ${orderType.tableLabel} - Detail item kosong di Firestore`);
         return `<div class="items-box"><div class="items-title">Daftar Pesanan (Quinos)</div><div class="item-meta">Tidak ada rincian item tersimpan di dokumen order.</div></div>`;
       }
 
       const copyLines = [
-        `Order: ${orderData.orderCode || orderId} | Meja: ${orderData.tableNumber || "-"} | Tamu: ${orderData.guestName || "-"}`,
+        `Order: ${orderData.orderCode || orderId} | Tipe: ${orderType.label} | Meja: ${orderType.tableLabel} | Tamu: ${orderData.guestName || "-"}`,
         ...items.map((it) => {
           const priceLabel = it.isMarketPrice ? "Market Price/时价" : `Rp ${(it.price * it.qty).toLocaleString("id-ID")}`;
           const noteLabel = it.note ? ` (${it.note})` : "";
@@ -778,10 +818,17 @@
         box.innerHTML = rows.map((o) => {
           const origTotal = Number(o.grandTotal || 0);
           const autoPts = Math.floor(origTotal / 10000);
+          const orderType = getOrderTypeInfo(o);
           return `
             <div class="card">
-              <div class="row"><strong>${escapeHtml(o.orderCode || o.id)}</strong><span class="badge">${escapeHtml(o.branchName || "-")}</span></div>
-              <div class="sub">Tamu: ${escapeHtml(o.guestName || "-")} | Meja: ${escapeHtml(o.tableNumber || "-")} | UserID: ${escapeHtml(o.userId || "-")} | Total Awal: Rp ${formatThousands(origTotal)}</div>
+              <div class="row">
+                <strong>${escapeHtml(o.orderCode || o.id)}</strong>
+                <div class="actions" style="margin-top:0;">
+                  <span class="${orderType.badgeClass}">${escapeHtml(orderType.label)}</span>
+                  <span class="badge">${escapeHtml(o.branchName || "-")}</span>
+                </div>
+              </div>
+              <div class="sub">Tamu: ${escapeHtml(o.guestName || "-")} | Tipe: <strong>${escapeHtml(orderType.label)}</strong> | Meja: ${escapeHtml(orderType.tableLabel)} | UserID: ${escapeHtml(o.userId || "-")} | Total Awal: Rp ${formatThousands(origTotal)}</div>
               ${renderItemsHtml(o.id, o)}
               <div class="grid2">
                 <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="text" inputmode="numeric" value="${origTotal > 0 ? formatThousands(origTotal) : ""}" oninput="syncOrderPts('${o.id}')" /></div>
