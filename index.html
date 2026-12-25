@@ -336,39 +336,72 @@
       return ["admin", "owner"].includes(String(role || "").trim().toLowerCase());
     }
 
-    function getOrderTypeInfo(orderData) {
-      const rawType = String(
-        orderData?.orderType ||
-        orderData?.serviceType ||
-        orderData?.diningType ||
-        orderData?.fulfillmentType ||
-        orderData?.orderMode ||
-        orderData?.deliveryType ||
-        orderData?.type ||
-        ""
-      ).trim().toLowerCase();
+    function normalizeOrderTypeToken(raw) {
+      const t = String(raw || "").trim().toLowerCase();
+      if (["take_away", "takeaway", "take-away", "bungkus", "pickup", "pick_up"].includes(t)) return "take_away";
+      if (["dine_in", "dinein", "dine-in", "makan_di_tempat"].includes(t)) return "dine_in";
+      if (t === "mixed") return "mixed";
+      return "";
+    }
 
+    function formatOrderTypeLabel(order) {
+      const rawTop = normalizeOrderTypeToken(
+        order?.orderType ||
+        order?.serviceType ||
+        order?.diningType ||
+        order?.fulfillmentType ||
+        order?.orderMode ||
+        order?.deliveryType ||
+        order?.type ||
+        ""
+      );
+      if (rawTop === "mixed") return "Dine In & Take Away";
+      if (rawTop === "take_away") return "Take Away";
+      if (rawTop === "dine_in") return "Dine In";
+
+      const types = new Set();
+      (Array.isArray(order?.items) ? order.items : []).forEach((it) => {
+        if (!it || typeof it !== "object") return;
+        const t = normalizeOrderTypeToken(it.orderType || it.type || "");
+        if (t === "take_away" || t === "dine_in") types.add(t);
+      });
+
+      if (types.size > 1) return "Dine In & Take Away";
+      if (types.has("take_away")) return "Take Away";
+      if (types.has("dine_in")) return "Dine In";
+
+      if (order?.isTakeAway === true || order?.takeAway === true) return "Take Away";
+      const tableRaw = String(order?.tableNumber ?? order?.tableNo ?? order?.table ?? "").trim();
+      return tableRaw && tableRaw !== "-" ? "Dine In" : "Take Away";
+    }
+
+    function formatItemTypeSuffix(item) {
+      if (!item || typeof item !== "object") return "";
+      const t = normalizeOrderTypeToken(item.orderType || item.type || "");
+      if (t === "take_away") return " • Take Away";
+      if (t === "dine_in") return " • Dine In";
+      return "";
+    }
+
+    function getOrderTypeInfo(orderData) {
       const tableRaw = String(orderData?.tableNumber ?? orderData?.tableNo ?? orderData?.table ?? "").trim();
       const hasTable = tableRaw !== "" && tableRaw !== "-";
+      const label = formatOrderTypeLabel(orderData);
 
-      const explicitTakeAway =
-        orderData?.isTakeAway === true ||
-        orderData?.takeAway === true ||
-        ["take_away", "takeaway", "take-away", "bungkus", "pickup", "pick_up"].includes(rawType);
-
-      if (explicitTakeAway || (!hasTable && !["dine_in", "dinein", "dine-in", "makan_di_tempat"].includes(rawType))) {
-        return {
-          code: "take_away",
-          label: "Take Away",
-          badgeClass: "badge-takeaway",
-          tableLabel: hasTable ? tableRaw : "-"
-        };
+      let code = "dine_in";
+      let badgeClass = "badge-dinein";
+      if (label === "Take Away") {
+        code = "take_away";
+        badgeClass = "badge-takeaway";
+      } else if (label === "Dine In & Take Away") {
+        code = "mixed";
+        badgeClass = "badge";
       }
 
       return {
-        code: "dine_in",
-        label: "Dine In",
-        badgeClass: "badge-dinein",
+        code,
+        label,
+        badgeClass,
         tableLabel: hasTable ? tableRaw : "-"
       };
     }
@@ -475,14 +508,15 @@
       if (!Array.isArray(rawItems)) return [];
       return rawItems.map((it) => {
         if (typeof it === "string") {
-          return { name: it, qty: 1, price: 0, note: "", isMarketPrice: false };
+          return { name: it, qty: 1, price: 0, note: "", isMarketPrice: false, orderType: "" };
         }
         const name = it?.name || it?.menuName || it?.title || "Item";
         const qty = Number(it?.qty ?? it?.quantity ?? 1) || 1;
         const price = Number(it?.price ?? it?.unitPrice ?? 0) || 0;
         const note = it?.note || it?.notes || "";
         const isMarketPrice = Boolean(it?.isMarketPrice || it?.marketPrice || price <= 0);
-        return { name, qty, price, note, isMarketPrice };
+        const orderType = normalizeOrderTypeToken(it?.orderType || it?.type || "");
+        return { name, qty, price, note, isMarketPrice, orderType };
       });
     }
 
@@ -497,19 +531,24 @@
       const copyLines = [
         `Order: ${orderData.orderCode || orderId} | Tipe: ${orderType.label} | Meja: ${orderType.tableLabel} | Tamu: ${orderData.guestName || "-"}`,
         ...items.map((it) => {
+          const suffix = formatItemTypeSuffix(it);
           const priceLabel = it.isMarketPrice ? "Market Price/时价" : `Rp ${(it.price * it.qty).toLocaleString("id-ID")}`;
           const noteLabel = it.note ? ` (${it.note})` : "";
-          return `- ${it.name} x${it.qty}${noteLabel} — ${priceLabel}`;
+          return `- ${it.name} x${it.qty}${suffix}${noteLabel} — ${priceLabel}`;
         })
       ];
       orderCopyMap.set(orderId, copyLines.join("\n"));
 
       const lis = items.map((it) => {
+        const suffix = formatItemTypeSuffix(it);
+        const itemBadge = it.orderType === "take_away"
+          ? `<span class="badge-takeaway">Take Away</span>`
+          : (it.orderType === "dine_in" ? `<span class="badge-dinein">Dine In</span>` : "");
         const subLabel = it.isMarketPrice
           ? `<span class="badge">时价 / Cek Harga</span>`
           : `<span class="item-meta">Rp ${(it.price * it.qty).toLocaleString("id-ID")}</span>`;
         const noteHtml = it.note ? `<div class="item-meta">Catatan: ${escapeHtml(it.note)}</div>` : "";
-        return `<li><div class="row"><span><strong>${escapeHtml(it.name)}</strong> (x${it.qty})</span>${subLabel}</div>${noteHtml}</li>`;
+        return `<li><div class="row"><span><strong>${escapeHtml(it.name)}</strong> (x${it.qty})${escapeHtml(suffix)}</span><div class="actions" style="margin-top:0;">${itemBadge}${subLabel}</div></div>${noteHtml}</li>`;
       }).join("");
 
       return `
