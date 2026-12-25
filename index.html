@@ -26,6 +26,7 @@
     .items-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
     .item-meta { color: var(--muted); font-size: 12px; }
     input, select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: #fff; margin-top: 6px; }
+    input[readonly] { background: #191612; color: var(--gold); border-color: #2f281d; cursor: not-allowed; }
     label { display: block; font-size: 12px; color: var(--muted); margin-top: 10px; }
     .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
     .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -175,7 +176,7 @@
 
         <div class="grid2">
           <div><label>Nominal Struk (Rp)</label><input id="manual-total" type="text" inputmode="numeric" placeholder="150.000" oninput="onManualTotalInput()" /></div>
-          <div><label>Poin Masuk</label><input id="manual-points" type="text" inputmode="numeric" placeholder="15" oninput="onManualPointsInput()" /></div>
+          <div><label>Poin Masuk (Otomatis)</label><input id="manual-points" type="text" inputmode="numeric" placeholder="0" readonly tabindex="-1" aria-readonly="true" /></div>
         </div>
         <label>Catatan</label>
         <input id="manual-note" placeholder="Contoh: Meja 15 / Manual QR Point" />
@@ -468,6 +469,10 @@
       return "Rp " + formatThousands(num);
     }
 
+    function computePointsFromRupiah(amount) {
+      return Math.max(0, Math.floor(Number(amount || 0) / 10000));
+    }
+
     function formatDateTimeId(ts) {
       if (!ts) return "-";
       const d = ts.toDate ? ts.toDate() : new Date(ts);
@@ -482,14 +487,8 @@
       const ptsEl = document.getElementById("manual-points");
       const rawTotal = parseDigits(totalEl.value);
       totalEl.value = rawTotal > 0 ? formatThousands(rawTotal) : "";
-      const autoPts = Math.floor(rawTotal / 10000);
-      ptsEl.value = autoPts > 0 ? formatThousands(autoPts) : "";
-    };
-
-    window.onManualPointsInput = () => {
-      const ptsEl = document.getElementById("manual-points");
-      const rawPts = parseDigits(ptsEl.value);
-      ptsEl.value = rawPts > 0 ? formatThousands(rawPts) : "";
+      const autoPts = computePointsFromRupiah(rawTotal);
+      ptsEl.value = autoPts > 0 ? formatThousands(autoPts) : "0";
     };
 
     async function resetManualQrForm(successMessage) {
@@ -498,7 +497,7 @@
       document.getElementById("qr-raw").value = "";
       document.getElementById("member-preview").textContent = "Belum ada member terpilih.";
       document.getElementById("manual-total").value = "";
-      document.getElementById("manual-points").value = "";
+      document.getElementById("manual-points").value = "0";
       document.getElementById("manual-note").value = "";
       document.getElementById("qr-log").textContent = successMessage;
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -856,7 +855,7 @@
 
         box.innerHTML = rows.map((o) => {
           const origTotal = Number(o.grandTotal || 0);
-          const autoPts = Math.floor(origTotal / 10000);
+          const autoPts = computePointsFromRupiah(origTotal);
           const orderType = getOrderTypeInfo(o);
           return `
             <div class="card">
@@ -871,7 +870,7 @@
               ${renderItemsHtml(o.id, o)}
               <div class="grid2">
                 <div><label>Final Total (Rp)</label><input id="tot-${o.id}" type="text" inputmode="numeric" value="${origTotal > 0 ? formatThousands(origTotal) : ""}" oninput="syncOrderPts('${o.id}')" /></div>
-                <div><label>Poin Final (Override)</label><input id="pts-${o.id}" type="text" inputmode="numeric" value="${autoPts > 0 ? formatThousands(autoPts) : ""}" oninput="onOrderPtsInput('${o.id}')" /></div>
+                <div><label>Poin Final (Otomatis)</label><input id="pts-${o.id}" type="text" inputmode="numeric" value="${formatThousands(autoPts)}" readonly tabindex="-1" aria-readonly="true" /></div>
               </div>
               <label>Alasan Koreksi / Pembatalan</label>
               <input id="rsn-${o.id}" placeholder="Contoh: Update Price / Pembaruan Harga" />
@@ -892,25 +891,21 @@
       const ptsEl = document.getElementById("pts-" + id);
       const rawTotal = parseDigits(totEl?.value);
       if (totEl) totEl.value = rawTotal > 0 ? formatThousands(rawTotal) : "";
-      const autoPts = Math.max(0, Math.floor(rawTotal / 10000));
-      if (ptsEl) ptsEl.value = autoPts > 0 ? formatThousands(autoPts) : "";
-    };
-
-    window.onOrderPtsInput = (id) => {
-      const ptsEl = document.getElementById("pts-" + id);
-      const rawPts = parseDigits(ptsEl?.value);
-      if (ptsEl) ptsEl.value = rawPts > 0 ? formatThousands(rawPts) : "";
+      const autoPts = computePointsFromRupiah(rawTotal);
+      if (ptsEl) ptsEl.value = formatThousands(autoPts);
     };
 
     window.approveWithCorrection = async (ev, orderId, originalTotal) => {
       const btn = ev?.currentTarget || ev?.target;
       const finalTotal = parseDigits(document.getElementById("tot-" + orderId)?.value);
-      const finalPts = parseDigits(document.getElementById("pts-" + orderId)?.value);
+      const autoPts = computePointsFromRupiah(finalTotal);
+      const finalPts = autoPts;
+      const ptsEl = document.getElementById("pts-" + orderId);
+      if (ptsEl) ptsEl.value = formatThousands(finalPts);
       const reason = (document.getElementById("rsn-" + orderId)?.value || "").trim();
-      const autoPts = Math.floor(finalTotal / 10000);
 
-      if ((finalTotal !== originalTotal || finalPts !== autoPts) && !reason) {
-        return alert("Isi alasan koreksi karena nominal atau poin diubah.");
+      if (finalTotal !== originalTotal && !reason) {
+        return alert("Isi alasan koreksi karena nominal diubah.");
       }
 
       if (btn) { btn.disabled = true; btn.textContent = "Memproses..."; }
@@ -1079,10 +1074,12 @@
     window.submitManualQr = async () => {
       if (!resolvedUser) await resolveMember();
       if (!resolvedUser) return alert("Pilih member terlebih dahulu.");
-      const pts = parseDigits(document.getElementById("manual-points").value);
       const total = parseDigits(document.getElementById("manual-total").value);
+      const pts = computePointsFromRupiah(total);
+      const ptsEl = document.getElementById("manual-points");
+      if (ptsEl) ptsEl.value = formatThousands(pts);
       const note = document.getElementById("manual-note").value.trim() || "Manual QR Point";
-      if (pts <= 0) return alert("Poin harus > 0.");
+      if (total <= 0 || pts <= 0) return alert("Nominal struk minimal Rp 10.000 agar poin > 0.");
 
       const userRef = doc(db, "users", resolvedUser.id);
       const histId = "manual_" + Date.now();
