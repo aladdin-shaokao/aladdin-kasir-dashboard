@@ -3,14 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aladdin Shaokao — Kasir & Waiter Dashboard</title>
+  <title>Aladdin Shao Kao — Kasir & Waiter System</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     :root { --bg:#0e0d0b; --card:#191714; --gold:#e8c282; --muted:#b8ae9c; --ok:#86efac; --danger:#f87171; --line:#3b3224; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: var(--bg); color: #fff; padding: 16px; overscroll-behavior-y: contain; }
-    h1 { margin: 0 0 4px; color: var(--gold); font-size: 20px; }
+    .brand-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .brand-logo-wrap { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .brand-logo { height: 42px; width: auto; max-width: 126px; object-fit: contain; display: block; }
+    h1 { margin: 0; color: var(--gold); font-size: 20px; line-height: 1.15; }
+    .brand-sub { color: #fff; font-size: 13px; font-weight: 700; margin-top: 2px; }
     .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+    .brand-header .sub { margin: 2px 0 0; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
     .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
@@ -119,8 +124,16 @@
 <body>
   <div id="ptr-banner">Tarik ke bawah untuk refresh...</div>
 
-  <h1>Aladdin Kasir & Waiter Console</h1>
-  <div class="sub">Database mandiri Firestore • Login Email Staf • Approve / Koreksi / Batal • QR Manual • Audit Log</div>
+  <div class="brand-header">
+    <div class="brand-logo-wrap">
+      <img src="./logo_aladdin.png" alt="Logo Aladdin Shao Kao" class="brand-logo" />
+    </div>
+    <div>
+      <h1>Aladdin Shao Kao</h1>
+      <div class="brand-sub">Kasir & Waiter System</div>
+      <div class="sub">Database mandiri Firestore • Login Email Staf • Approve / Koreksi / Batal • QR Manual • Audit Log</div>
+    </div>
+  </div>
 
   <div id="login-card" class="card">
     <div class="grid2">
@@ -1078,17 +1091,32 @@
       const pts = computePointsFromRupiah(total);
       const ptsEl = document.getElementById("manual-points");
       if (ptsEl) ptsEl.value = formatThousands(pts);
-      const note = document.getElementById("manual-note").value.trim() || "Manual QR Point";
+
+      const cashierNote = document.getElementById("manual-note").value.trim();
+      const branchLabel = (staffProfile?.branchName || "Semua Cabang").trim();
+      const staffLabel = (staffProfile?.name || staffProfile?.email || "Kasir").trim();
+      const nowStamp = Date.now();
+      const qrCode = "MQR-" + nowStamp;
+      const autoTitle = cashierNote
+        ? `${qrCode} • Manual QR Point - ${branchLabel} - ${staffLabel} • ${cashierNote}`
+        : `${qrCode} • Manual QR Point - ${branchLabel} - ${staffLabel}`;
+
       if (total <= 0 || pts <= 0) return alert("Nominal struk minimal Rp 10.000 agar poin > 0.");
 
       const userRef = doc(db, "users", resolvedUser.id);
-      const histId = "manual_" + Date.now();
+      const histId = "manual_" + nowStamp;
       await runTransaction(db, async (tx) => {
         const uSnap = await tx.get(userRef);
         const cur = Number(uSnap.data()?.points || 0);
         tx.set(userRef, { points: cur + pts, updatedAt: serverTimestamp() }, { merge: true });
         tx.set(doc(db, "users", resolvedUser.id, "points_history", histId), {
-          title: note, points: pts, grandTotal: total, type: "manual_qr",
+          title: autoTitle,
+          refCode: qrCode,
+          note: cashierNote,
+          points: pts,
+          grandTotal: total,
+          type: "manual_qr",
+          branchName: branchLabel,
           createdByUid: staffProfile.uid,
           createdByEmail: staffProfile.email || "",
           createdByName: staffProfile.name || "",
@@ -1096,6 +1124,7 @@
         });
         tx.set(doc(db, "staff_audit_logs", histId), {
           action: "manual_qr",
+          refCode: qrCode,
           staffUid: staffProfile.uid,
           staffEmail: staffProfile.email || "",
           staffName: staffProfile.name || "",
@@ -1104,13 +1133,14 @@
           points: pts,
           pointsAwardedValue: pts,
           grandTotal: total,
-          note,
+          note: autoTitle,
+          rawNote: cashierNote,
           createdAt: serverTimestamp()
         });
       });
 
       const memberName = resolvedUser.name;
-      await resetManualQrForm(`Berhasil menambah +${formatThousands(pts)} pts ke ${memberName}. Form telah di-reset.`);
+      await resetManualQrForm(`Berhasil menambah +${formatThousands(pts)} pts (${qrCode}) ke ${memberName}. Form telah di-reset.`);
     };
 
     window.startScanner = async () => {
@@ -1199,7 +1229,7 @@
         if (actionVal && item.action !== actionVal) return false;
         if (searchVal) {
           const blob = [
-            item.orderCode, item.orderId, item.targetUserId, item.branchName,
+            item.orderCode, item.orderId, item.refCode, item.targetUserId, item.branchName,
             item.staffName, item.staffEmail, item.adjustmentReason, item.cancelReason, item.note
           ].join(" ").toLowerCase();
           if (!blob.includes(searchVal)) return false;
@@ -1233,7 +1263,7 @@
       }
 
       tbody.innerHTML = filteredAuditLogs.map(x => {
-        const refText = x.orderCode || x.orderId || x.targetUserId || "-";
+        const refText = x.orderCode || x.refCode || x.orderId || x.targetUserId || "-";
         const totalVal = x.action === "cancel_order" ? 0 : (x.finalGrandTotal ?? x.grandTotal ?? 0);
         const ptsVal = x.pointsAwardedValue ?? x.points ?? 0;
         const noteText = x.adjustmentReason || x.cancelReason || x.note || "-";
@@ -1265,7 +1295,7 @@
         x.action || "",
         x.staffName || "",
         x.staffEmail || "",
-        x.orderCode || x.orderId || x.targetUserId || "",
+        x.orderCode || x.refCode || x.orderId || x.targetUserId || "",
         x.action === "cancel_order" ? 0 : (x.finalGrandTotal ?? x.grandTotal ?? 0),
         x.pointsAwardedValue ?? x.points ?? 0,
         String(x.adjustmentReason || x.cancelReason || x.note || "").replace(/"/g, '""')
