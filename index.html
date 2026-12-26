@@ -247,6 +247,12 @@
             </select>
           </div>
           <div>
+            <label>Member</label>
+            <select id="auditMemberFilter">
+              <option value="">Semua Member</option>
+            </select>
+          </div>
+          <div>
             <label>Jenis Aksi</label>
             <select id="auditActionFilter">
               <option value="">Semua Aksi</option>
@@ -348,6 +354,7 @@
     let manualLogout = false, isRefreshing = false, isForcedPasswordChange = false;
     let allAuditLogs = [], filteredAuditLogs = [];
     const orderCopyMap = new Map();
+    const memberLabelMap = new Map();
 
     // Auto-logout harian (ganti hari YYYY-MM-DD atau batas 12 jam)
     const SESSION_KEY_DATE = "aladdin_kasir_login_date";
@@ -1194,6 +1201,26 @@
       return escapeHtml(action || "-");
     }
 
+    async function enrichMemberLabels(uids) {
+      const missing = [...new Set(uids.filter(u => u && !memberLabelMap.has(u)))];
+      if (!missing.length) return;
+      await Promise.all(missing.map(async (uid) => {
+        try {
+          const snap = await getDoc(doc(db, "users", uid));
+          if (snap.exists()) {
+            const d = snap.data();
+            const name = d.name || d.fullName || "Member";
+            const code = d.memberCode ? ` • ${d.memberCode}` : "";
+            memberLabelMap.set(uid, `${name}${code} (${uid})`);
+          } else {
+            memberLabelMap.set(uid, uid);
+          }
+        } catch {
+          memberLabelMap.set(uid, uid);
+        }
+      }));
+    }
+
     async function loadAuditLogs() {
       const tbody = document.getElementById("auditTableBody");
       if (!tbody || !staffProfile) return;
@@ -1231,6 +1258,20 @@
           staffSelect.value = prev;
         }
 
+        const uids = allAuditLogs.map(item => String(item.targetUserId || "").trim()).filter(Boolean);
+        await enrichMemberLabels(uids);
+
+        const memberSelect = document.getElementById("auditMemberFilter");
+        if (memberSelect) {
+          const prevMember = memberSelect.value;
+          const uniqueUids = [...new Set(uids)].sort((a, b) =>
+            (memberLabelMap.get(a) || a).localeCompare(memberLabelMap.get(b) || b, "id")
+          );
+          memberSelect.innerHTML = '<option value="">Semua Member</option>' +
+            uniqueUids.map(uid => `<option value="${escapeHtml(uid)}">${escapeHtml(memberLabelMap.get(uid) || uid)}</option>`).join("");
+          memberSelect.value = uniqueUids.includes(prevMember) ? prevMember : "";
+        }
+
         renderAuditLogs();
       } catch (err) {
         tbody.innerHTML = `<tr><td colspan="8" style="color:var(--danger); padding:14px;">Gagal memuat log: ${escapeHtml(err?.message || err)}</td></tr>`;
@@ -1241,6 +1282,7 @@
       const fromStr = document.getElementById("auditFromDate")?.value || "";
       const toStr = document.getElementById("auditToDate")?.value || "";
       const staffKey = document.getElementById("auditStaffFilter")?.value || "";
+      const memberKey = document.getElementById("auditMemberFilter")?.value || "";
       const actionVal = document.getElementById("auditActionFilter")?.value || "";
       const searchVal = (document.getElementById("auditSearch")?.value || "").trim().toLowerCase();
 
@@ -1252,10 +1294,12 @@
         if (fromDate && d && d < fromDate) return false;
         if (toDate && d && d > toDate) return false;
         if (staffKey && (item.staffEmail || item.staffUid) !== staffKey) return false;
+        if (memberKey && String(item.targetUserId || "").trim() !== memberKey) return false;
         if (actionVal && item.action !== actionVal) return false;
         if (searchVal) {
+          const memberLabel = memberLabelMap.get(String(item.targetUserId || "").trim()) || "";
           const blob = [
-            item.orderCode, item.orderId, item.refCode, item.targetUserId, item.branchName,
+            item.orderCode, item.orderId, item.refCode, item.targetUserId, memberLabel, item.branchName,
             item.staffName, item.staffEmail, item.adjustmentReason, item.cancelReason, item.note
           ].join(" ").toLowerCase();
           if (!blob.includes(searchVal)) return false;
@@ -1314,21 +1358,26 @@
 
     function exportAuditCsv() {
       if (!filteredAuditLogs.length) return alert("Tidak ada data untuk di-export.");
-      const headers = ["Waktu", "Cabang", "Aksi", "Nama Kasir", "Email Kasir", "Referensi", "Total Final", "Poin", "Catatan"];
-      const rows = filteredAuditLogs.map(x => [
-        formatDateTimeId(x.createdAt),
-        x.branchName || "",
-        x.action || "",
-        x.staffName || "",
-        x.staffEmail || "",
-        x.orderCode || x.refCode || x.orderId || x.targetUserId || "",
-        x.action === "cancel_order" ? 0 : (x.finalGrandTotal ?? x.grandTotal ?? 0),
-        x.pointsAwardedValue ?? x.points ?? 0,
-        String(x.adjustmentReason || x.cancelReason || x.note || "").replace(/"/g, '""')
-      ]);
+      const headers = ["Waktu", "Cabang", "Aksi", "Nama Kasir", "Email Kasir", "Member", "Referensi", "Total Final", "Poin", "Catatan"];
+      const rows = filteredAuditLogs.map(x => {
+        const uid = String(x.targetUserId || "").trim();
+        const memberLabel = uid ? (memberLabelMap.get(uid) || uid) : "";
+        return [
+          formatDateTimeId(x.createdAt),
+          x.branchName || "",
+          x.action || "",
+          x.staffName || "",
+          x.staffEmail || "",
+          memberLabel,
+          x.orderCode || x.refCode || x.orderId || x.targetUserId || "",
+          x.action === "cancel_order" ? 0 : (x.finalGrandTotal ?? x.grandTotal ?? 0),
+          x.pointsAwardedValue ?? x.points ?? 0,
+          String(x.adjustmentReason || x.cancelReason || x.note || "").replace(/"/g, '""')
+        ];
+      });
 
-      const totalOmset = rows.reduce((acc, r) => acc + (r[2] === "cancel_order" ? 0 : Number(r[6] || 0)), 0);
-      rows.push(["TOTAL OMSET", "", "", "", "", "", totalOmset, "", ""]);
+      const totalOmset = rows.reduce((acc, r) => acc + (r[2] === "cancel_order" ? 0 : Number(r[7] || 0)), 0);
+      rows.push(["TOTAL OMSET", "", "", "", "", "", "", totalOmset, "", ""]);
 
       const csv = [headers, ...rows]
         .map(r => r.map(v => `"${v}"`).join(","))
@@ -1341,7 +1390,7 @@
       a.click();
     }
 
-    ["auditFromDate", "auditToDate", "auditStaffFilter", "auditActionFilter"].forEach(id => {
+    ["auditFromDate", "auditToDate", "auditStaffFilter", "auditMemberFilter", "auditActionFilter"].forEach(id => {
       document.getElementById(id)?.addEventListener("change", renderAuditLogs);
     });
     document.getElementById("auditSearch")?.addEventListener("input", renderAuditLogs);
