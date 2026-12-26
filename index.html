@@ -504,36 +504,42 @@
     }
 
     function playDoubleBeep(tier = 1) {
-      if (!canUseOrderAlarm(staffProfile?.role) || !orderSoundEnabled) return;
-      try {
-        unlockAudioContext();
-        if (!audioCtx) return;
+  if (!canUseOrderAlarm(staffProfile?.role) || !orderSoundEnabled) return;
+  try {
+    unlockAudioContext();
+    if (!audioCtx) return;
 
-        const now = audioCtx.currentTime;
-        const patterns = {
-          1: { freqs: [1480, 1860], repeats: 2, pulseDur: 0.11, gap: 0.16, peak: 0.34 },
-          2: { freqs: [1760, 2220], repeats: 3, pulseDur: 0.10, gap: 0.14, peak: 0.44 },
-          3: { freqs: [2050, 2560], repeats: 4, pulseDur: 0.09, gap: 0.12, peak: 0.55 }
-        };
-        const p = patterns[tier] || patterns[1];
+    const now = audioCtx.currentTime;
+    // Pola Alarm / Siren Pendek: sapuan frekuensi naik-turun tajam
+    const configs = {
+      1: { pulses: 2, fStart: 1200, fPeak: 2200, dur: 0.22, gap: 0.26, peak: 0.50 },
+      2: { pulses: 3, fStart: 1350, fPeak: 2450, dur: 0.22, gap: 0.25, peak: 0.62 },
+      3: { pulses: 4, fStart: 1500, fPeak: 2700, dur: 0.20, gap: 0.22, peak: 0.75 }
+    };
+    const c = configs[tier] || configs[1];
 
-        for (let r = 0; r < p.repeats; r++) {
-          const freq = p.freqs[r % p.freqs.length];
-          const startAt = now + r * p.gap;
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = tier >= 2 ? "sawtooth" : "square";
-          osc.frequency.setValueAtTime(freq, startAt);
-          gain.gain.setValueAtTime(0.001, startAt);
-          gain.gain.exponentialRampToValueAtTime(p.peak, startAt + 0.015);
-          gain.gain.exponentialRampToValueAtTime(0.001, startAt + p.pulseDur);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start(startAt);
-          osc.stop(startAt + p.pulseDur + 0.02);
-        }
-      } catch {}
+    for (let i = 0; i < c.pulses; i++) {
+      const t0 = now + i * c.gap;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(c.fStart, t0);
+      osc.frequency.linearRampToValueAtTime(c.fPeak, t0 + c.dur * 0.5);
+      osc.frequency.linearRampToValueAtTime(c.fStart, t0 + c.dur);
+
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.exponentialRampToValueAtTime(c.peak, t0 + 0.02);
+      gain.gain.setValueAtTime(c.peak, t0 + c.dur - 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + c.dur);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t0);
+      osc.stop(t0 + c.dur + 0.02);
     }
+  } catch {}
+}
 
     function syncAlarmButtonsByRole() {
       const btnToggle = document.getElementById("btnToggleSound");
