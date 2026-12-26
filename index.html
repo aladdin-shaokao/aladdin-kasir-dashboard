@@ -311,7 +311,7 @@
 
         <div id="auditNotice" class="audit-notice hidden"></div>
 
-        <div class="audit-filters">
+        <div id="auditFiltersRow" class="audit-filters">
           <div>
             <label>Kasir / Staf</label>
             <select id="auditStaffFilter">
@@ -712,6 +712,7 @@
       document.getElementById("auditMonthWrap")?.classList.toggle("hidden", mode !== "month");
       document.getElementById("auditMultiMonthWrap")?.classList.toggle("hidden", mode !== "multimonth");
       document.getElementById("auditRangeWrap")?.classList.toggle("hidden", mode !== "range");
+      document.getElementById("auditFiltersRow")?.classList.toggle("hidden", mode === "multimonth");
       document.getElementById("auditTableWrap")?.classList.toggle("hidden", mode === "multimonth");
       document.getElementById("auditMonthlyRecapWrap")?.classList.toggle("hidden", mode !== "multimonth");
     }
