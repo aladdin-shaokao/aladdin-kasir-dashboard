@@ -51,6 +51,7 @@
     .btn { background: var(--gold); color: #14110d; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
     .btn-danger { background: rgba(248,113,113,.14); color: var(--danger); border: 1px solid rgba(248,113,113,.45); border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
     .btn-ghost { background: transparent; color: var(--gold); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
+    .btn-alert { background: rgba(248,113,113,.18); color: #fecaca; border: 1px solid rgba(248,113,113,.65); border-radius: 10px; padding: 8px 12px; font-weight: 700; cursor: pointer; }
     .btn-link { background: none; border: 0; color: var(--gold); font-size: 12px; cursor: pointer; text-decoration: underline; padding: 4px 0; }
     .items-box { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #12100d; border: 1px dashed var(--line); }
     .items-title { font-size: 12px; font-weight: 700; color: var(--gold); margin-bottom: 6px; }
@@ -202,6 +203,8 @@
         <div id="staff-meta" class="sub" style="margin:0;">-</div>
       </div>
       <div class="actions" style="margin-top:0;">
+        <button type="button" id="btnToggleSound" class="btn-alert hidden" onclick="toggleOrderSound()">Alarm: ON</button>
+        <button type="button" id="btnTestSound" class="btn-ghost hidden" onclick="testOrderAlarm()">Tes Bunyi</button>
         <button id="btn-refresh" class="btn-ghost" onclick="refreshDashboard(true)">Refresh</button>
         <button type="button" id="btnOpenChangePassword" class="btn-ghost">Ganti Password</button>
         <button class="btn-ghost" onclick="logoutStaff()">Logout</button>
@@ -450,10 +453,158 @@
     const orderCopyMap = new Map();
     const memberLabelMap = new Map();
 
-    // Auto-logout harian (ganti hari YYYY-MM-DD atau batas 12 jam)
+    // Alarm Double Beep Nyaring + Eskalasi Otomatis (hanya kasir & manager)
+    let orderSoundEnabled = true;
+    let audioCtx = null;
+    let alarmTickTimer = null;
+    let activePendingCount = 0;
+    let oldestPendingMs = 0;
+    let lastBeepAtMs = 0;
+    let isInitialOrderSnapshot = true;
+    const seenPendingOrderIds = new Set();
+
     const SESSION_KEY_DATE = "aladdin_kasir_login_date";
     const SESSION_KEY_TS = "aladdin_kasir_login_ts";
     const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
+
+    function normalizeRole(role) {
+      const r = String(role || "").trim().toLowerCase();
+      if (r === "admin" || r === "owner") return "admin";
+      if (r === "manager") return "manager";
+      return "kasir";
+    }
+
+    function isAdminRole(role) {
+      return normalizeRole(role) === "admin";
+    }
+
+    function canUseMultiMonth(role) {
+      const r = normalizeRole(role);
+      return r === "manager" || r === "admin";
+    }
+
+    function canUseOrderAlarm(role) {
+      const r = normalizeRole(role);
+      return r === "kasir" || r === "manager";
+    }
+
+    function unlockAudioContext() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+      } catch {}
+    }
+
+    function getEscalationTier(ageSec) {
+      if (ageSec >= 240) return 3; // > 4 menit: sangat nyaring, rapat
+      if (ageSec >= 120) return 2; // 2-4 menit: nyaring, lebih cepat
+      return 1;                     // 0-2 menit: double beep nyaring standar
+    }
+
+    function playDoubleBeep(tier = 1) {
+      if (!canUseOrderAlarm(staffProfile?.role) || !orderSoundEnabled) return;
+      try {
+        unlockAudioContext();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const patterns = {
+          1: { freqs: [1480, 1860], repeats: 2, pulseDur: 0.11, gap: 0.16, peak: 0.34 },
+          2: { freqs: [1760, 2220], repeats: 3, pulseDur: 0.10, gap: 0.14, peak: 0.44 },
+          3: { freqs: [2050, 2560], repeats: 4, pulseDur: 0.09, gap: 0.12, peak: 0.55 }
+        };
+        const p = patterns[tier] || patterns[1];
+
+        for (let r = 0; r < p.repeats; r++) {
+          const freq = p.freqs[r % p.freqs.length];
+          const startAt = now + r * p.gap;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = tier >= 2 ? "sawtooth" : "square";
+          osc.frequency.setValueAtTime(freq, startAt);
+          gain.gain.setValueAtTime(0.001, startAt);
+          gain.gain.exponentialRampToValueAtTime(p.peak, startAt + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, startAt + p.pulseDur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(startAt);
+          osc.stop(startAt + p.pulseDur + 0.02);
+        }
+      } catch {}
+    }
+
+    function syncAlarmButtonsByRole() {
+      const btnToggle = document.getElementById("btnToggleSound");
+      const btnTest = document.getElementById("btnTestSound");
+      const allowed = Boolean(staffProfile && canUseOrderAlarm(staffProfile.role));
+      btnToggle?.classList.toggle("hidden", !allowed);
+      btnTest?.classList.toggle("hidden", !allowed);
+      if (btnToggle) {
+        btnToggle.textContent = orderSoundEnabled ? "Alarm: ON" : "Alarm: OFF";
+      }
+      if (!allowed) {
+        stopAlarmLoop();
+      } else {
+        startAlarmLoop();
+      }
+    }
+
+    function startAlarmLoop() {
+      if (alarmTickTimer) return;
+      alarmTickTimer = setInterval(() => {
+        if (!staffProfile || !canUseOrderAlarm(staffProfile.role) || !orderSoundEnabled) return;
+        if (activePendingCount <= 0) return;
+
+        const nowMs = Date.now();
+        const ageSec = oldestPendingMs > 0 ? Math.max(0, Math.floor((nowMs - oldestPendingMs) / 1000)) : 0;
+        const tier = getEscalationTier(ageSec);
+        const intervalMs = tier === 3 ? 8000 : (tier === 2 ? 15000 : 25000);
+
+        if (nowMs - lastBeepAtMs >= intervalMs) {
+          lastBeepAtMs = nowMs;
+          playDoubleBeep(tier);
+        }
+      }, 3000);
+    }
+
+    function stopAlarmLoop() {
+      if (alarmTickTimer) {
+        clearInterval(alarmTickTimer);
+        alarmTickTimer = null;
+      }
+      activePendingCount = 0;
+      oldestPendingMs = 0;
+      lastBeepAtMs = 0;
+    }
+
+    window.toggleOrderSound = () => {
+      if (!canUseOrderAlarm(staffProfile?.role)) return;
+      orderSoundEnabled = !orderSoundEnabled;
+      if (orderSoundEnabled) {
+        unlockAudioContext();
+        lastBeepAtMs = 0;
+        if (activePendingCount > 0) {
+          const ageSec = oldestPendingMs > 0 ? Math.max(0, Math.floor((Date.now() - oldestPendingMs) / 1000)) : 0;
+          playDoubleBeep(getEscalationTier(ageSec));
+          lastBeepAtMs = Date.now();
+        }
+      }
+      syncAlarmButtonsByRole();
+    };
+
+    window.testOrderAlarm = () => {
+      if (!canUseOrderAlarm(staffProfile?.role)) return;
+      const prev = orderSoundEnabled;
+      orderSoundEnabled = true;
+      unlockAudioContext();
+      playDoubleBeep(2);
+      orderSoundEnabled = prev;
+      syncAlarmButtonsByRole();
+    };
+
+    document.addEventListener("pointerdown", unlockAudioContext, { once: true });
 
     function getTodayKey() {
       const d = new Date();
@@ -496,22 +647,6 @@
         guard++;
       }
       return res;
-    }
-
-    function normalizeRole(role) {
-      const r = String(role || "").trim().toLowerCase();
-      if (r === "admin" || r === "owner") return "admin";
-      if (r === "manager") return "manager";
-      return "kasir";
-    }
-
-    function isAdminRole(role) {
-      return normalizeRole(role) === "admin";
-    }
-
-    function canUseMultiMonth(role) {
-      const r = normalizeRole(role);
-      return r === "manager" || r === "admin";
     }
 
     function normalizeBranchKey(branchName) {
@@ -618,6 +753,7 @@
       if (isDifferentDay || isExpired) {
         manualLogout = true;
         clearCashierSessionMarks();
+        stopAlarmLoop();
         await stopScanner();
         if (unsubOrders) { unsubOrders(); unsubOrders = null; }
         await signOut(auth);
@@ -956,6 +1092,7 @@
     });
 
     function showLoginView(message = "") {
+      stopAlarmLoop();
       if (unsubOrders) { unsubOrders(); unsubOrders = null; }
       pwModal.classList.remove("open");
       isForcedPasswordChange = false;
@@ -1005,6 +1142,7 @@
       document.getElementById("app-shell").classList.remove("hidden");
       document.getElementById("staff-info").textContent = `${staffProfile.name || email} (${staffProfile.role})`;
       document.getElementById("staff-meta").textContent = `Cabang: ${isAdminRole(staffProfile.role) ? "Semua" : (staffProfile.branchName || "-")} • ${email}`;
+      syncAlarmButtonsByRole();
       initDefaultPeriodInputs();
       syncPeriodControlsByRole();
       updateAuditScopeNote();
@@ -1021,6 +1159,7 @@
       const msg = document.getElementById("login-msg");
       msg.textContent = "Memeriksa akun...";
       manualLogout = false;
+      unlockAudioContext();
       try {
         await setPersistence(auth, browserLocalPersistence);
         const cred = await signInWithEmailAndPassword(auth, email, pass);
@@ -1033,6 +1172,7 @@
     window.logoutStaff = async () => {
       manualLogout = true;
       clearCashierSessionMarks();
+      stopAlarmLoop();
       await stopScanner();
       if (unsubOrders) { unsubOrders(); unsubOrders = null; }
       await signOut(auth);
@@ -1061,6 +1201,7 @@
         staffProfile = { uid: auth.currentUser.uid, email: auth.currentUser.email || staffProfile?.email || "", ...rawData, role: normalizeRole(rawData.role) };
         document.getElementById("staff-info").textContent = `${staffProfile.name || staffProfile.email} (${staffProfile.role})`;
         document.getElementById("staff-meta").textContent = `Cabang: ${isAdminRole(staffProfile.role) ? "Semua" : (staffProfile.branchName || "-")} • ${staffProfile.email}`;
+        syncAlarmButtonsByRole();
         syncPeriodControlsByRole();
         updateAuditScopeNote();
         listenOrders();
@@ -1083,6 +1224,11 @@
 
     function listenOrders() {
       if (unsubOrders) unsubOrders();
+      isInitialOrderSnapshot = true;
+      seenPendingOrderIds.clear();
+      activePendingCount = 0;
+      oldestPendingMs = 0;
+
       document.getElementById("orders-list").innerHTML = '<div class="card">Memuat antrean...</div>';
       const q = query(collection(db, "orders"), where("status", "==", "pending"));
 
@@ -1096,6 +1242,37 @@
             return normalizeBranchKey(o.branchName) === normalizeBranchKey(staffProfile.branchName);
           })
           .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+
+        activePendingCount = rows.length;
+        const createdMsList = rows
+          .map((o) => o.createdAt?.toMillis ? o.createdAt.toMillis() : (o.createdAt?.seconds ? o.createdAt.seconds * 1000 : 0))
+          .filter((ms) => ms > 0);
+        oldestPendingMs = createdMsList.length ? Math.min(...createdMsList) : Date.now();
+
+        const currentIds = new Set(rows.map((o) => o.id));
+        let hasNewOrderForStaff = false;
+        snap.docChanges().forEach((chg) => {
+          if (chg.type !== "added") return;
+          const data = chg.doc.data();
+          const inScope = !staffProfile || isAdminRole(staffProfile.role) || !staffProfile.branchName
+            ? true
+            : normalizeBranchKey(data.branchName) === normalizeBranchKey(staffProfile.branchName);
+          if (inScope && !isInitialOrderSnapshot && !seenPendingOrderIds.has(chg.doc.id)) {
+            hasNewOrderForStaff = true;
+          }
+        });
+
+        seenPendingOrderIds.clear();
+        currentIds.forEach((id) => seenPendingOrderIds.add(id));
+        isInitialOrderSnapshot = false;
+
+        if (activePendingCount === 0) {
+          lastBeepAtMs = 0;
+        } else if (hasNewOrderForStaff && canUseOrderAlarm(staffProfile?.role) && orderSoundEnabled) {
+          const ageSec = oldestPendingMs > 0 ? Math.max(0, Math.floor((Date.now() - oldestPendingMs) / 1000)) : 0;
+          playDoubleBeep(getEscalationTier(ageSec));
+          lastBeepAtMs = Date.now();
+        }
 
         if (!rows.length) {
           box.innerHTML = '<div class="card">Tidak ada order pending untuk cabang ini.</div>';
